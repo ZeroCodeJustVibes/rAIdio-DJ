@@ -11,7 +11,7 @@ It does not use Spotify's developer API. It controls Spotify through Android's m
 3. In the app, open **Settings**:
    - Turn on **notification access**. Android requires it for controlling another player; the app does not read notifications. If the switch is blocked, open **App info**, tap **⋮**, then **Allow restricted settings**.
    - Enter an [OpenRouter](https://openrouter.ai/keys) API key. It is stored unencrypted in the app's private storage and excluded from backups, so set a spending limit on the key.
-   - Tap **Load available voices** and choose one.
+   - Optionally tap **Load available voices** to change the voice. The default is ElevenLabs v4 "george".
    - Run **Test voice** and **Test Spotify**.
 
 ## How a break is timed

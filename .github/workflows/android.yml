@@ -27,7 +27,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: raidio
         run: |
-          ./gradlew --no-daemon :core:test :app:lintRelease :app:assembleRelease
+          ./gradlew --no-daemon :core:test :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk raidio-dj.apk
       - uses: actions/upload-artifact@v4
         with: { name: raidio-dj-apk, path: raidio-dj.apk }

@@ -20,7 +20,7 @@ data class Usage(
     val textCostUsd: Double = 0.0,
 )
 
-data class SpeechModel(val id: String, val name: String, val voices: List<String>)
+data class SpeechModel(val id: String, val voices: List<String>)
 
 class ApiException(val code: Int, message: String) : IOException(message)
 
@@ -89,13 +89,12 @@ class OpenRouter(
 
     suspend fun speechModels(): List<SpeechModel> {
         val root = json.parseToJsonElement(http.bytes(request("audio/speech/models").build()).decodeToString()).jsonObject
-        return root["data"]!!.jsonArray.map { it.jsonObject }.map { m ->
-            val id = m["id"]!!.jsonPrimitive.content
-            SpeechModel(
-                id,
-                m["name"]?.jsonPrimitive?.contentOrNull ?: id,
-                (m["supported_voices"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty(),
-            )
+        return root["data"]!!.jsonArray.map { it.jsonObject }.mapNotNull { m ->
+            val speech = (m["output_modalities"] as? JsonArray)?.firstNotNullOfOrNull { (it as? JsonObject)?.get("supported_parameters") as? JsonObject }
+            fun values(name: String) = ((speech?.get(name) as? JsonObject)?.get("values") as? JsonArray)
+                ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+            // The app plays MP3, which not every model can produce.
+            if ("mp3" in values("response_format")) SpeechModel(m["id"]!!.jsonPrimitive.content, values("voice")) else null
         }
     }
 }
@@ -120,7 +119,9 @@ class SongInfo(
         val hits = get(url) as? JsonArray ?: return null
         return hits.asSequence().mapNotNull { it as? JsonObject }
             .filter { TrackMatch.matches(song, it.text("trackName"), it.text("artistName")) }
-            .mapNotNull { Lrc.firstVocalMs(it.text("syncedLyrics")) }.firstOrNull()
+            .mapNotNull { Lrc.firstVocalMs(it.text("syncedLyrics")) }.sorted().toList()
+            // Entries cover different versions of a song. The middle one ignores single bad entries.
+            .let { it.getOrNull((it.size - 1) / 2) }
     }
 
     suspend fun facts(song: Song): String? {

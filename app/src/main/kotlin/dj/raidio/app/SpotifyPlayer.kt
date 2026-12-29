@@ -73,7 +73,7 @@ class SpotifyPlayer(private val context: Context, private val log: (String) -> U
         return true
     }
 
-    private fun byIntent(song: Song): Boolean = try {
+    private suspend fun byIntent(song: Song): Boolean = try {
         context.startActivity(Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).setPackage(PACKAGE)
             .putExtras(extras(song)).putExtra(SearchManager.QUERY, "${song.title} ${song.artist}")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

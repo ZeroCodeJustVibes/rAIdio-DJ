@@ -37,6 +37,22 @@ class CoreTest {
         assertEquals(emptyList(), LlmBrain.parseSongs("no idea"))
     }
 
+    @Test fun `lists only voices the app can play`() = runBlocking {
+        MockWebServer().use { server ->
+            fun model(id: String, format: String) = """{"id":"$id","output_modalities":[{"type":"speech","supported_parameters":{"voice":{"type":"enum","values":["george"]},"response_format":{"type":"enum","values":["$format","pcm"]}}}]}"""
+            server.enqueue(MockResponse().setBody("""{"data":[${model("a", "mp3")},${model("b", "wav")}]}"""))
+            assertEquals(listOf(SpeechModel("a", listOf("george"))), OpenRouter({ "k" }, base = server.url("/api").toString()).speechModels())
+        }
+    }
+
+    @Test fun `middle intro length wins when lyric versions disagree`() = runBlocking {
+        MockWebServer().use { server ->
+            fun hit(time: String) = """{"trackName":"A","artistName":"B","syncedLyrics":"[$time] la"}"""
+            server.enqueue(MockResponse().setBody("[${hit("00:31.00")},${hit("00:01.00")},${hit("00:30.00")},{\"trackName\":\"A\",\"artistName\":\"B\",\"syncedLyrics\":null}]"))
+            assertEquals(30_000, SongInfo(lyricsBase = server.url("").toString().trimEnd('/')).introMs(Song("A", "B")))
+        }
+    }
+
     @Test fun `client sends and reads the OpenRouter format`() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":10,"completion_tokens":2,"cost":0.001}}"""))

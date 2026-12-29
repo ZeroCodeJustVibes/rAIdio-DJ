@@ -26,9 +26,9 @@ class Settings(context: Context) {
     var language get() = Language.entries[p.getInt("lang", 0)]; set(v) = p.edit().putInt("lang", v.ordinal).apply()
 
     companion object {
-        const val DEFAULT_CHAT = "anthropic/claude-haiku-4.5"
-        const val DEFAULT_SPEECH = "elevenlabs/eleven-v4-turbo"
-        const val DEFAULT_VOICE = ""
+        const val DEFAULT_CHAT = "anthropic/claude-haiku-5.5"
+        const val DEFAULT_SPEECH = "elevenlabs/eleven-v4"
+        const val DEFAULT_VOICE = "george"
     }
 }
 

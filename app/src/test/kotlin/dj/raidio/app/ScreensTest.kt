@@ -1,7 +1,7 @@
 package dj.raidio.app
 
 import android.graphics.Bitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
+import android.graphics.Canvas
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import org.junit.Rule
@@ -18,8 +18,11 @@ import java.io.File
 class ScreensTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
 
-    private fun picture(name: String) = File("build/screens").apply { mkdirs() }.resolve("$name.png").outputStream().use {
-        rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
+    private fun picture(name: String) = rule.runOnIdle {
+        val view = rule.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        File("build/screens").apply { mkdirs() }.resolve("$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     @Test fun `first start shows setup and the show stays locked until it is done`() {

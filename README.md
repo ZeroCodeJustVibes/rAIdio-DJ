@@ -14,7 +14,7 @@ Spotify briefly comes to the front at each song change and cannot start a song o
    - Turn on **notification access**. Android requires it for controlling another player; the app does not read notifications. If the switch is blocked, open **App info**, tap **⋮**, then **Allow restricted settings**.
    - Allow **Appear over other apps**, so songs can be opened in Spotify.
    - Enter an [OpenRouter](https://openrouter.ai/keys) API key. It is stored unencrypted in the app's private storage and excluded from backups, so set a spending limit on the key.
-   - Optionally tap **Load available voices** to change the voice. The default is ElevenLabs v4 "george".
+   - Choose a voice: the free one built into your phone, or a cloud voice from about $0.01 to $0.40 per hour of radio.
    - Run **Test voice** and **Test Spotify**.
 
 ## How a break is timed

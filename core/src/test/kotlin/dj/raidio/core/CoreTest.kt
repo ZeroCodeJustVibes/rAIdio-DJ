@@ -40,8 +40,12 @@ class CoreTest {
     @Test fun `lists only voices the app can play`() = runBlocking {
         MockWebServer().use { server ->
             fun model(id: String, format: String) = """{"id":"$id","output_modalities":[{"type":"speech","supported_parameters":{"voice":{"type":"enum","values":["george"]},"response_format":{"type":"enum","values":["$format","pcm"]}}}]}"""
-            server.enqueue(MockResponse().setBody("""{"data":[${model("a", "mp3")},${model("b", "wav")}]}"""))
-            assertEquals(listOf(SpeechModel("a", listOf("george"))), OpenRouter({ "k" }, base = server.url("/api").toString()).speechModels())
+            server.enqueue(MockResponse().setBody("""{"data":[{"id":"a","pricing":{"prompt":"0.00008","completion":"0"}},{"id":"b","pricing":{"prompt":"0.000001","completion":"0"}}]}"""))
+            server.enqueue(MockResponse().setBody("""{"data":[${model("a", "mp3")},${model("b", "wav")},${model("c", "pcm")}]}"""))
+            val models = OpenRouter({ "k" }, base = server.url("/api").toString()).speechModels()
+            assertEquals(listOf("b", "a"), models.map { it.id }) // Cheapest first, raw audio left out.
+            assertEquals(listOf("wav", "mp3"), models.map { it.format })
+            assertEquals(0.4, models[1].usdPerHour!!, 0.001)
         }
     }
 
@@ -51,10 +55,54 @@ class CoreTest {
             server.enqueue(MockResponse().setBody("""[{"artist_name":"A","track_name":"One","spotify_track_ids":["$id"]},
                 {"artist_name":"B","track_name":"Two","spotify_track_ids":[]},{"artist_name":"B feat. C","track_name":"Two","spotify_track_ids":["$id","bad"]},
                 {"artist_name":"D","track_name":"Made up","spotify_track_ids":[]}]"""))
+            server.enqueue(MockResponse().setBody("[]"))
             val songs = SpotifyLinks(base = server.url("").toString().trimEnd('/')).resolve(listOf(Song("One", "A"), Song("Two", "B", "B feat. C"), Song("Made up", "D")))
             assertEquals(listOf("One", "Two"), songs.map { it.title })
             assertEquals(listOf(id), songs[1].trackIds)
         }
+    }
+
+    @Test fun `finds songs whose artist line differs, but not other versions`() = runBlocking {
+        MockWebServer().use { server ->
+            val id = "4rmFRTmHa2bWUmMLIRVEXQ"
+            server.enqueue(MockResponse().setBody("""[{"artist_name":"Mark Ronson","track_name":"Uptown Funk","spotify_track_ids":[]}]"""))
+            server.enqueue(MockResponse().setBody("""[{"recording_name":"Uptown Funk (Instrumental)","artist_credit_name":"Mark Ronson","recording_mbid":"x"},
+                {"recording_name":"Uptown Funk","artist_credit_name":"Mark Ronson feat. Bruno Mars","recording_mbid":"y"}]"""))
+            server.enqueue(MockResponse().setBody("""[{"recording_mbid":"y","spotify_track_ids":["$id"]}]"""))
+            val songs = SpotifyLinks(base = server.url("").toString().trimEnd('/')).resolve(listOf(Song("Uptown Funk", "Mark Ronson")))
+            assertEquals(listOf(id), songs.single().trackIds)
+            repeat(2) { server.takeRequest() }
+            assertFalse("\"x\"" in server.takeRequest().body.readUtf8())
+        }
+    }
+
+    @Test fun `asks again for songs Spotify has when most are missing`() = runBlocking {
+        MockWebServer().use { server ->
+            fun picks(vararg t: String) = MockResponse().setBody(kotlinx.serialization.json.buildJsonObject {
+                put("choices", kotlinx.serialization.json.Json.parseToJsonElement("""[{"message":{"content":${kotlinx.serialization.json.JsonPrimitive("{\"songs\":[" + t.joinToString(",") { "{\"title\":\"$it\",\"artist\":\"Band\"}" } + "]}")}}}]"""))
+            }.toString())
+            fun ids(vararg t: Pair<String, Boolean>) = MockResponse().setBody(t.joinToString(",", "[", "]") { (n, ok) ->
+                """{"artist_name":"Band","track_name":"$n","spotify_track_ids":[${if (ok) "\"4rmFRTmHa2bWUmMLIRVEXQ\"" else ""}]}""" })
+            server.enqueue(picks("Gone", "Here")); server.enqueue(ids("Gone" to false, "Here" to true)); server.enqueue(MockResponse().setBody("[]"))
+            server.enqueue(picks("New")); server.enqueue(ids("New" to true))
+            val url = server.url("").toString().trimEnd('/')
+            var check: SpotifyCheck? = null
+            val brain = LlmBrain(OpenRouter({ "k" }, base = url), SongInfo(), SpotifyLinks(base = url), { check = it }) { "m" }
+            assertEquals(listOf("Here", "New"), brain.pickSongs("rock", emptyList(), 4).map { it.title })
+            assertEquals(listOf("Gone"), check!!.missing.map { it.title })
+            repeat(3) { server.takeRequest() }
+            assertContains(server.takeRequest().body.readUtf8(), "Gone / Band")
+        }
+    }
+
+    @Test fun `repairs streamed WAV sizes`() {
+        val wav = "RIFF".toByteArray() + ByteArray(4) { -1 } + "WAVEfmt ".toByteArray() + byteArrayOf(16, 0, 0, 0) + ByteArray(16) +
+            "data".toByteArray() + ByteArray(4) { -1 } + ByteArray(1000)
+        val fixed = Wav.fixSizes(wav)
+        assertEquals(1000, (fixed[40].toInt() and 0xff) or ((fixed[41].toInt() and 0xff) shl 8))
+        assertEquals(0, fixed[43])
+        assertContentEquals(fixed, Wav.fixSizes(fixed))
+        assertContentEquals(byteArrayOf(1, 2), Wav.fixSizes(byteArrayOf(1, 2)))
     }
 
     @Test fun `middle intro length wins when lyric versions disagree`() = runBlocking {
@@ -74,7 +122,7 @@ class CoreTest {
             val client = OpenRouter({ "k" }, base = server.url("/api").toString().trimEnd('/'), onUsage = { used += it })
             assertEquals("hi", client.chat("m", "s", "u"))
             assertEquals("Bearer k", server.takeRequest().getHeader("Authorization"))
-            assertEquals("MP3", client.speech("t", "v", "hello").decodeToString())
+            assertEquals("MP3", client.speech(SpeechModel("t", emptyList()), "v", "hello").decodeToString())
             assertTrue(server.takeRequest().body.readUtf8().contains("\"voice\":\"v\""))
             assertEquals(listOf(Usage(10, 2, 0, 0.001), Usage(speechCharacters = 5)), used)
             val e = assertFailsWith<ApiException> { client.chat("m", "s", "u") }

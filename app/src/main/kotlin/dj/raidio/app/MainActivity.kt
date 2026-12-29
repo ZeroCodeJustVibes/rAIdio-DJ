@@ -17,12 +17,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -33,6 +35,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dj.raidio.core.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+
+private class Preset(val name: String, val note: String, val model: String, val voice: String, val german: Boolean = true)
+
+// Rough prices for an hour of "Classic radio", December 2026.
+private val Presets = listOf(
+    Preset("Phone voice", "Free and offline. Plainer reading.", Settings.PHONE, ""),
+    Preset("Kokoro", "About \$0.01 an hour. Natural, English only.", "hexgrad/kokoro-82m", "am_michael", german = false),
+    Preset("Gemini Flash Lite", "About \$0.05 an hour. Expressive radio style.", "google/gemini-3.8-flash-lite-tts", "Algieba"),
+    Preset("ElevenLabs v4", "About \$0.40 an hour.", "elevenlabs/eleven-v4", "george"),
+)
 
 private val Amber = Color(0xFFFFB454)
 private val colors = darkColorScheme(
@@ -133,7 +145,13 @@ private fun ShowScreen(app: App, activity: ComponentActivity, ready: Boolean) {
             OutlinedButton({ activity.startService(ShowService.intent(activity, ShowService.STOP)) }) { Text("Stop") }
         }
         if (state.queue.isNotEmpty()) {
+            val check by app.spotifyCheck.collectAsStateWithLifecycle()
             Text("Coming up", fontWeight = FontWeight.Bold)
+            check?.let { c ->
+                Text("Checked: ${c.proposed - c.missing.size} of ${c.proposed} suggested songs are on Spotify." +
+                    if (c.missing.isEmpty()) "" else " Left out: " + c.missing.joinToString { "${it.title} (${it.artist})" },
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             state.queue.forEach { Text("${it.title} – ${it.artist}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
@@ -175,16 +193,27 @@ private fun SettingsScreen(app: App, activity: ComponentActivity, access: Boolea
     Field("Text model", s.chatModel) { s.chatModel = it }
 
     Section("3. Voice")
-    FilledTonalButton({ status = "Loading voices…"; attempt {
-        models = app.router.speechModels(); status = "${models.size} voice models found"
-    } }) { Text("Load available voices") }
+    fun use(model: String, name: String) { speechModel = model; s.speechModel = model; voice = name; s.voice = name }
+    Presets.forEach { p ->
+        val works = p.german || language == Language.ENGLISH
+        Row(Modifier.fillMaxWidth().selectable(speechModel == p.model, enabled = works, role = Role.RadioButton) { use(p.model, p.voice) }.padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(speechModel == p.model, null, enabled = works)
+            Column(Modifier.padding(start = 12.dp)) {
+                Text(p.name, fontWeight = FontWeight.Bold)
+                Text(if (works) p.note else "English only", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+    OutlinedButton({ status = "Loading voices…"; attempt {
+        models = app.speechModels(); status = "${models.size} voice models found, cheapest first"
+    } }) { Text("More voices") }
     if (models.isNotEmpty()) {
-        Choice("Voice model", speechModel, models.map { it.id }) { id ->
-            speechModel = id; s.speechModel = id
-            voice = models.first { it.id == id }.voices.firstOrNull().orEmpty(); s.voice = voice
+        Choice("Voice model", speechModel, models.map { it.id }, { id -> models.first { it.id == id }.usdPerHour?.let { "$id · ~\$${"%.2f".format(it)}/h" } ?: id }) { id ->
+            use(id, models.first { it.id == id }.voices.firstOrNull().orEmpty())
         }
         Choice("Voice", voice, models.firstOrNull { it.id == speechModel }?.voices.orEmpty()) { voice = it; s.voice = it }
-    } else Text("$speechModel · ${voice.ifEmpty { "no voice chosen" }}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else if (speechModel != Settings.PHONE) Text("$speechModel · $voice", color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Language.entries.forEach { l -> FilterChip(language == l, { language = l; s.language = l }, { Text(l.label) }) }
     }
@@ -205,7 +234,8 @@ private fun SettingsScreen(app: App, activity: ComponentActivity, access: Boolea
     if (status.isNotEmpty()) Text(status, color = Amber)
 
     Section("Usage since app start")
-    Text("${usage.inputTokens} tokens in, ${usage.outputTokens} out (\$${"%.3f".format(usage.textCostUsd)})\n${usage.speechCharacters} spoken characters, billed separately")
+    Text("${usage.inputTokens} tokens in, ${usage.outputTokens} out (\$${"%.3f".format(usage.textCostUsd)})\n${usage.speechCharacters} spoken characters")
+    OutlinedButton({ attempt { status = app.router.spentToday()?.let { "Spent today with this key: \$${"%.3f".format(it)}" } ?: "OpenRouter did not report the spending" } }) { Text("Check today's spending") }
 
     Section("Log")
     OutlinedButton({
@@ -225,12 +255,12 @@ private fun Field(label: String, initial: String, secret: Boolean = false, onCha
 }
 
 @Composable
-private fun Choice(label: String, value: String, options: List<String>, onPick: (String) -> Unit) {
+private fun Choice(label: String, value: String, options: List<String>, show: (String) -> String = { it }, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         OutlinedButton({ open = true }, enabled = options.isNotEmpty()) { Text("$label: ${value.ifEmpty { "choose" }}") }
         DropdownMenu(open, { open = false }) {
-            options.forEach { DropdownMenuItem({ Text(it) }, { open = false; onPick(it) }) }
+            options.forEach { DropdownMenuItem({ Text(show(it)) }, { open = false; onPick(it) }) }
         }
     }
 }

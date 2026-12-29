@@ -9,13 +9,19 @@ Rules:
 - Order them so energy and style flow from one song to the next.
 Answer only with JSON: {"songs":[{"title":"...","artist":"...","credit":"..."}]}"""
 
-    fun pick(mood: String, avoid: List<Song>, count: Int) = buildString {
+    fun pick(mood: String, avoid: List<Song>, count: Int, missing: List<Song> = emptyList()) = buildString {
         append("Listener's request: ").append(mood).append("\nPick ").append(count).append(" songs.")
         if (avoid.isNotEmpty()) {
             append("\nDo not repeat any of these:\n")
             avoid.takeLast(40).forEach { append("- ").append(it.title).append(" / ").append(it.artist).append('\n') }
         }
+        if (missing.isNotEmpty()) {
+            append("\nThese are not available on Spotify, so pick others, preferably well-known ones:\n")
+            missing.forEach { append("- ").append(it.title).append(" / ").append(it.artist).append('\n') }
+        }
     }
+
+    const val VOICE_STYLE = "Speak as a warm, relaxed late-night radio DJ with a close-to-the-microphone sound, natural pace and a slight smile."
 
     const val SCRIPT_SYSTEM = """You are a warm, witty late-night radio DJ with an old-school FM feel. You talk over the instrumental intro of the next song, right before the singing starts.
 Rules:

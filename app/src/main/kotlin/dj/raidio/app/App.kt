@@ -6,6 +6,7 @@ import android.service.notification.NotificationListenerService
 import dj.raidio.core.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import java.io.IOException
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 
@@ -27,8 +28,9 @@ class Settings(context: Context) {
 
     companion object {
         const val DEFAULT_CHAT = "anthropic/claude-haiku-5.5"
-        const val DEFAULT_SPEECH = "elevenlabs/eleven-v4"
-        const val DEFAULT_VOICE = "george"
+        const val DEFAULT_SPEECH = "google/gemini-3.8-flash-lite-tts"
+        const val DEFAULT_VOICE = "Algieba"
+        const val PHONE = "phone"
     }
 }
 
@@ -41,6 +43,9 @@ class App : Application() {
     @Volatile var inFront = false
     lateinit var djVoice: DjVoice
     lateinit var engine: ShowEngine
+    val spotifyCheck = MutableStateFlow<SpotifyCheck?>(null)
+    private val phoneVoice = PhoneVoice(this)
+    private var models = emptyList<SpeechModel>()
     val usage = MutableStateFlow(Usage())
     val log = MutableStateFlow(emptyList<String>())
 
@@ -55,18 +60,29 @@ class App : Application() {
         })
         spotify = SpotifyPlayer(this, ::note) { engine.notice(it) }
         djVoice = DjVoice(this, ::note) { text ->
-            // Every model has its own voices, so pick a valid one if none was chosen yet.
-            if (settings.voice.isEmpty()) settings.voice =
-                router.speechModels().firstOrNull { it.id == settings.speechModel }?.voices?.firstOrNull().orEmpty()
-            router.speech(settings.speechModel, settings.voice, text)
+            if (settings.speechModel == Settings.PHONE) phoneVoice.synthesize(text, settings.language)
+            else {
+                val model = speechModels().firstOrNull { it.id == settings.speechModel } ?: throw IOException("${settings.speechModel} is not available. Choose another voice in Settings.")
+                // Every model has its own voices, so make sure the chosen one belongs to it.
+                if (model.voices.isNotEmpty() && settings.voice !in model.voices) settings.voice = model.voices.first()
+                router.speech(model, settings.voice, text, Prompts.VOICE_STYLE)
+            }
         }
         engine = ShowEngine(
-            brain = LlmBrain(router, SongInfo(), links, ::note) { settings.chatModel },
+            brain = LlmBrain(router, SongInfo(), links, ::checked) { settings.chatModel },
             music = spotify,
             voice = djVoice,
             config = { ShowConfig(settings.talkLevel, settings.language) },
             log = ::note,
         )
+    }
+
+    suspend fun speechModels(): List<SpeechModel> = models.ifEmpty { router.speechModels().also { models = it } }
+
+    private fun checked(check: SpotifyCheck) {
+        spotifyCheck.value = check
+        note("Spotify check: ${check.proposed - check.missing.size} of ${check.proposed} songs found" +
+            if (check.missing.isEmpty()) "" else ". Missing: " + check.missing.joinToString { "${it.title} – ${it.artist}" })
     }
 
     fun note(line: String) = log.update { (it + "${LocalTime.now().truncatedTo(ChronoUnit.SECONDS)} $line").takeLast(100) }

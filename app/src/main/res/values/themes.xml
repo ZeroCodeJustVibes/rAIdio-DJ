@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.Raidio" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#17120E</item>
+    </style>
+</resources>

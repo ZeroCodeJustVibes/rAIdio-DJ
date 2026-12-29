@@ -14,10 +14,19 @@ jobs:
       - name: Signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            if [ -z "$KEY_ALIAS" ]; then
+              KEY_ALIAS=$(LC_ALL=C keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass:env KEYSTORE_PASSWORD 2>/dev/null | sed -n 's/^\(.*\), [A-Z][a-z][a-z] [0-9]*, [0-9]*, PrivateKeyEntry.*/\1/p')
+              if [ "$(printf '%s\n' "$KEY_ALIAS" | grep -c .)" != 1 ]; then
+                echo "::error::Could not find exactly one key in the keystore. Set the KEY_ALIAS secret."; exit 1
+              fi
+            fi
+            echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
           else
             echo "::warning::No signing key set. Each build gets a throwaway key, so updating means uninstalling first. See README."
           fi
@@ -25,7 +34,7 @@ jobs:
         env:
           VERSION_CODE: ${{ github.run_number }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: raidio
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           ./gradlew --no-daemon :core:test :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk raidio-dj.apk

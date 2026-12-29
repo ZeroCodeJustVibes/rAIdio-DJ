@@ -27,7 +27,7 @@ keytool -genkeypair -keystore release.jks -alias raidio -keyalg RSA -keysize 409
 base64 -w0 release.jks
 ```
 
-Add two repository secrets under **Settings → Secrets and variables → Actions**: `KEYSTORE_BASE64` (the output above) and `KEYSTORE_PASSWORD`.
+Add two repository secrets under **Settings → Secrets and variables → Actions**: `KEYSTORE_BASE64` (the output above) and `KEYSTORE_PASSWORD`. If the keystore holds several keys, also set `KEY_ALIAS`; if the key has its own password, set `KEY_PASSWORD`.
 
 ## Development
 

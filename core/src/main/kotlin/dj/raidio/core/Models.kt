@@ -3,7 +3,14 @@ package dj.raidio.core
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class Song(val title: String, val artist: String)
+data class Song(
+    val title: String,
+    val artist: String,
+    /** The artist line with all featured artists, if there are any. */
+    val credit: String = "",
+    /** Spotify's ids for this song, best first. */
+    val trackIds: List<String> = emptyList(),
+)
 
 data class NowPlaying(
     val title: String,

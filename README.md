@@ -2,7 +2,9 @@
 
 An Android radio DJ. Tell it your mood ("90s road trip", "songs like Africa by Toto"). A language model picks the songs, your installed Spotify app plays them, and an AI voice talks over the intros and stops as the singing starts.
 
-It does not use Spotify's developer API. It controls Spotify through Android's media sessions, and Android lowers the music while the DJ speaks.
+It does not use Spotify's developer API. It opens each song in Spotify by its link, which it finds through [ListenBrainz](https://listenbrainz.org), and follows playback through Android's media sessions. Android lowers the music while the DJ speaks.
+
+Spotify briefly comes to the front at each song change and cannot start a song on a locked phone, so keep rAIdio DJ open: the screen stays on during a show.
 
 ## Install
 
@@ -10,6 +12,7 @@ It does not use Spotify's developer API. It controls Spotify through Android's m
 2. Install Spotify and sign in.
 3. In the app, open **Settings**:
    - Turn on **notification access**. Android requires it for controlling another player; the app does not read notifications. If the switch is blocked, open **App info**, tap **⋮**, then **Allow restricted settings**.
+   - Allow **Appear over other apps**, so songs can be opened in Spotify.
    - Enter an [OpenRouter](https://openrouter.ai/keys) API key. It is stored unencrypted in the app's private storage and excluded from backups, so set a spending limit on the key.
    - Optionally tap **Load available voices** to change the voice. The default is ElevenLabs v4 "george".
    - Run **Test voice** and **Test Spotify**.

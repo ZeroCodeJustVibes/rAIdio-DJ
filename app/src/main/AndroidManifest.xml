@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Optional: lets the fallback open a song in Spotify while this app is in the background. -->
+    <!-- Opens songs in Spotify while this app is in the background, and returns here afterwards. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <queries><package android:name="com.spotify.music" /></queries>

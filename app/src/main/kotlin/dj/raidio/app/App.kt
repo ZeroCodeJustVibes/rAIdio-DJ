@@ -36,6 +36,9 @@ class App : Application() {
     lateinit var settings: Settings
     lateinit var router: OpenRouter
     lateinit var spotify: SpotifyPlayer
+    val links = SpotifyLinks()
+    /** Whether our own screen is in front, so it can return there after Spotify opened a song. */
+    @Volatile var inFront = false
     lateinit var djVoice: DjVoice
     lateinit var engine: ShowEngine
     val usage = MutableStateFlow(Usage())
@@ -50,7 +53,7 @@ class App : Application() {
                     it.speechCharacters + u.speechCharacters, it.textCostUsd + u.textCostUsd)
             }
         })
-        spotify = SpotifyPlayer(this, ::note)
+        spotify = SpotifyPlayer(this, ::note) { engine.notice(it) }
         djVoice = DjVoice(this, ::note) { text ->
             // Every model has its own voices, so pick a valid one if none was chosen yet.
             if (settings.voice.isEmpty()) settings.voice =
@@ -58,7 +61,7 @@ class App : Application() {
             router.speech(settings.speechModel, settings.voice, text)
         }
         engine = ShowEngine(
-            brain = LlmBrain(router, SongInfo()) { settings.chatModel },
+            brain = LlmBrain(router, SongInfo(), links, ::note) { settings.chatModel },
             music = spotify,
             voice = djVoice,
             config = { ShowConfig(settings.talkLevel, settings.language) },

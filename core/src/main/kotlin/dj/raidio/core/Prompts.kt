@@ -3,11 +3,11 @@ package dj.raidio.core
 object Prompts {
     const val PICK_SYSTEM = """You are the music director of a personal radio station. You build set lists that flow like a great radio show.
 Rules:
-- Only pick real, released songs that are very likely on Spotify. Give the exact original title and main artist. Never invent songs.
+- Only pick real, released songs that are very likely on Spotify. Give the exact original title and main artist. If other artists are featured, also give the full artist line as "credit", like "Mark Ronson feat. Bruno Mars". Never invent songs.
 - Follow the listener's request: a song means that song first and then similar ones; a genre, mood or occasion means songs that fit it.
 - Mix well-known songs with a few less obvious ones. No artist twice in a row and at most twice overall, unless asked for.
 - Order them so energy and style flow from one song to the next.
-Answer only with JSON: {"songs":[{"title":"...","artist":"..."}]}"""
+Answer only with JSON: {"songs":[{"title":"...","artist":"...","credit":"..."}]}"""
 
     fun pick(mood: String, avoid: List<Song>, count: Int) = buildString {
         append("Listener's request: ").append(mood).append("\nPick ").append(count).append(" songs.")

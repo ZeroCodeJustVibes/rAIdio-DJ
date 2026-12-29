@@ -45,6 +45,18 @@ class CoreTest {
         }
     }
 
+    @Test fun `keeps songs that exist on Spotify, also under their full credit`() = runBlocking {
+        MockWebServer().use { server ->
+            val id = "2374M0fQpWi3dLnB54qaLX"
+            server.enqueue(MockResponse().setBody("""[{"artist_name":"A","track_name":"One","spotify_track_ids":["$id"]},
+                {"artist_name":"B","track_name":"Two","spotify_track_ids":[]},{"artist_name":"B feat. C","track_name":"Two","spotify_track_ids":["$id","bad"]},
+                {"artist_name":"D","track_name":"Made up","spotify_track_ids":[]}]"""))
+            val songs = SpotifyLinks(base = server.url("").toString().trimEnd('/')).resolve(listOf(Song("One", "A"), Song("Two", "B", "B feat. C"), Song("Made up", "D")))
+            assertEquals(listOf("One", "Two"), songs.map { it.title })
+            assertEquals(listOf(id), songs[1].trackIds)
+        }
+    }
+
     @Test fun `middle intro length wins when lyric versions disagree`() = runBlocking {
         MockWebServer().use { server ->
             fun hit(time: String) = """{"trackName":"A","artistName":"B","syncedLyrics":"[$time] la"}"""

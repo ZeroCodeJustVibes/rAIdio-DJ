@@ -99,6 +99,39 @@ class OpenRouter(
     }
 }
 
+/** Finds songs on Spotify through ListenBrainz, because Spotify only plays a song opened by its exact link. */
+class SpotifyLinks(
+    private val http: OkHttpClient = defaultHttp(),
+    private val base: String = "https://labs.api.listenbrainz.org",
+) {
+    /** The songs that exist on Spotify, with their ids. Songs that cannot be found are left out. */
+    suspend fun resolve(songs: List<Song>): List<Song> {
+        if (songs.isEmpty()) return emptyList()
+        val queries = songs.flatMapIndexed { i, s -> listOf(s.artist, s.credit).filter { it.isNotBlank() }.distinct().map { i to it } }
+        val body = buildJsonArray {
+            queries.forEach { (i, artist) ->
+                addJsonObject { put("artist_name", artist); put("release_name", ""); put("track_name", songs[i].title) }
+            }
+        }
+        val request = Request.Builder().url("$base/spotify-id-from-metadata/json").header("User-Agent", "android-radio-app/0.1")
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+        val answer = try {
+            json.parseToJsonElement(http.bytes(request).decodeToString()).jsonArray
+        } catch (e: IOException) {
+            throw IOException("Could not look up songs at ListenBrainz: ${e.message}", e)
+        }
+        // Answers are matched by what they echo, not by position.
+        val found = answer.map { it.jsonObject }.associate { a ->
+            (a["artist_name"]!!.jsonPrimitive.content to a["track_name"]!!.jsonPrimitive.content) to
+                (a["spotify_track_ids"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }.filter { id -> id.matches(Regex("[A-Za-z0-9]{22}")) }
+        }
+        return songs.mapIndexedNotNull { i, s ->
+            val ids = queries.filter { it.first == i }.flatMap { found[it.second to s.title].orEmpty() }.distinct().take(5)
+            if (ids.isEmpty()) null else s.copy(trackIds = ids)
+        }
+    }
+}
+
 /** Intro length from time-stamped lyrics, and background facts from Wikipedia. Failures mean "unknown". */
 class SongInfo(
     private val http: OkHttpClient = defaultHttp(),
@@ -152,13 +185,17 @@ class SongInfo(
 class LlmBrain(
     private val router: OpenRouter,
     private val info: SongInfo,
+    private val links: SpotifyLinks,
+    private val log: (String) -> Unit = {},
     private val model: () -> String,
 ) : Brain {
     override suspend fun pickSongs(mood: String, avoid: List<Song>, count: Int): List<Song> {
         repeat(2) {
             val songs = parseSongs(router.chat(model(), Prompts.PICK_SYSTEM, Prompts.pick(mood, avoid, count)))
                 .filter { s -> avoid.none { TrackMatch.matches(s, it.title, it.artist) } }
-            if (songs.isNotEmpty()) return songs
+            val playable = links.resolve(songs)
+            (songs.map { it.title } - playable.map { it.title }.toSet()).takeIf { it.isNotEmpty() }?.let { log("Not found on Spotify: ${it.joinToString()}") }
+            if (playable.isNotEmpty()) return playable
         }
         throw IOException("The model did not return a usable song list. Try another model or request.")
     }

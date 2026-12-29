@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import android.provider.Settings as AndroidSettings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -54,8 +55,19 @@ class MainActivity : ComponentActivity() {
 private fun Root(app: App, activity: ComponentActivity) {
     var access by remember { mutableStateOf(app.spotify.hasAccess()) }
     var hasKey by remember { mutableStateOf(app.settings.apiKey.isNotBlank()) }
-    LifecycleResumeEffect(Unit) { access = app.spotify.hasAccess(); onPauseOrDispose { } }
-    var settings by remember { mutableStateOf(!access || !hasKey) }
+    var overlay by remember { mutableStateOf(app.spotify.canOpenSongs()) }
+    LifecycleResumeEffect(Unit) {
+        access = app.spotify.hasAccess(); overlay = app.spotify.canOpenSongs(); app.inFront = true
+        onPauseOrDispose { app.inFront = false }
+    }
+    // Spotify cannot start a song on a locked phone, so the screen stays on during a show.
+    val phase = app.engine.state.collectAsStateWithLifecycle().value.phase
+    val live = phase == Phase.PLANNING || phase == Phase.ON_AIR
+    DisposableEffect(live) {
+        if (live) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+    var settings by remember { mutableStateOf(!access || !hasKey || !app.spotify.canOpenSongs()) }
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -66,8 +78,8 @@ private fun Root(app: App, activity: ComponentActivity) {
         }
         if (settings) {
             BackHandler { settings = false; hasKey = app.settings.apiKey.isNotBlank() }
-            SettingsScreen(app, activity, access)
-        } else ShowScreen(app, activity, access && hasKey)
+            SettingsScreen(app, activity, access, overlay)
+        } else ShowScreen(app, activity, access && overlay && hasKey)
     }
 }
 
@@ -128,7 +140,7 @@ private fun ShowScreen(app: App, activity: ComponentActivity, ready: Boolean) {
 }
 
 @Composable
-private fun SettingsScreen(app: App, activity: ComponentActivity, access: Boolean) {
+private fun SettingsScreen(app: App, activity: ComponentActivity, access: Boolean, overlay: Boolean) {
     val s = app.settings
     val scope = rememberCoroutineScope()
     val usage by app.usage.collectAsStateWithLifecycle()
@@ -154,6 +166,9 @@ private fun SettingsScreen(app: App, activity: ComponentActivity, access: Boolea
         FilledTonalButton({ activity.startActivity(Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("Notification access") }
         OutlinedButton({ open(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS) }) { Text("App info") }
     }
+    Text(if (overlay) "Appear over other apps is on."
+        else "Also allow rAIdio DJ to appear over other apps. Spotify only plays a song that is opened in it, and Android needs this permission to do that and come back here.")
+    OutlinedButton({ open(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION) }) { Text("Appear over other apps") }
 
     Section("2. OpenRouter")
     Field("API key", s.apiKey, secret = true) { s.apiKey = it }
@@ -183,12 +198,11 @@ private fun SettingsScreen(app: App, activity: ComponentActivity, access: Boolea
             val v = app.djVoice; v.speak(v.prepare(sample)); status = "Voice works"
         } }, enabled = idle) { Text("Test voice") }
         FilledTonalButton({ status = "Asking Spotify for a song…"; attempt {
-            status = if (app.spotify.play(Song("Africa", "Toto")) != null) "Spotify control works" else "Spotify did not play the song. See the log below."
+            val song = app.links.resolve(listOf(Song("Africa", "Toto"))).first()
+            status = if (app.spotify.play(song) != null) "Spotify control works" else "Spotify did not play the song. See the log below."
         } }, enabled = idle) { Text("Test Spotify") }
     }
     if (status.isNotEmpty()) Text(status, color = Amber)
-    Text("If songs only start while this app is open, also allow it to appear over other apps.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-    OutlinedButton({ open(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION) }) { Text("Appear over other apps") }
 
     Section("Usage since app start")
     Text("${usage.inputTokens} tokens in, ${usage.outputTokens} out (\$${"%.3f".format(usage.textCostUsd)})\n${usage.speechCharacters} spoken characters, billed separately")

@@ -38,6 +38,9 @@ class ShowEngine(
     @Volatile private var skip = false
     @Volatile private var newMood: String? = null
 
+    /** Shows a message from the player, such as why a song has to wait. */
+    fun notice(message: String) = _state.update { it.copy(message = message) }
+
     fun skip() { skip = true; voice.stop() }
 
     fun changeMood(mood: String) { newMood = mood; _state.update { it.copy(message = "Changing the set after this song") } }
@@ -74,7 +77,7 @@ class ShowEngine(
                 if (started == null) {
                     log("Could not start: ${segment.song.title} – ${segment.song.artist}")
                     if (++failures >= MAX_FAILURES) throw IOException(
-                        "Spotify did not start $MAX_FAILURES songs in a row. Run the Spotify test in Settings.")
+                        "Spotify did not start $MAX_FAILURES songs in a row. Open Settings and tap Test Spotify.")
                 } else {
                     failures = 0
                     previous = segment.song

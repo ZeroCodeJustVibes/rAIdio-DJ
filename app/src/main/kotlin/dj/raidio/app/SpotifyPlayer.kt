@@ -96,34 +96,6 @@ class SpotifyPlayer(
 
     override fun locked() = keyguard.isKeyguardLocked || !power.isInteractive
 
-    override fun upNext(): Song? {
-        val c = controller() ?: return null
-        val queue = c.queue.orEmpty()
-        val at = queue.indexOfFirst { it.queueId == c.playbackState?.activeQueueItemId }
-        val current = c.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
-        val item = (if (at >= 0) queue.getOrNull(at + 1) else queue.firstOrNull { it.description.title?.toString() != current })?.description ?: return null
-        val title = item.title?.toString()?.takeIf { it.isNotBlank() } ?: return null
-        val artist = item.subtitle?.toString()?.takeIf { it.isNotBlank() } ?: return null
-        return Song(title, artist)
-    }
-
-    /** Spotify does obey "next" from other apps, also on a locked phone. */
-    override suspend fun playNext(): NowPlaying? {
-        val before = now()
-        val controls = controller()?.transportControls ?: return null
-        controls.skipToNext()
-        repeat(50) {
-            delay(100)
-            val now = now()
-            if (now != null && now.playing && now.title.isNotEmpty() && (now.title != before?.title || now.artist != before.artist)) {
-                log("Locked: Spotify went on to ${now.title}")
-                return now
-            }
-        }
-        log("Locked: Spotify did not go on. It lists ${controller()?.queue?.size ?: 0} songs")
-        return null
-    }
-
     fun canOpenSongs() = Settings.canDrawOverlays(context)
 
     /** Spotify holds back a song opened on a locked phone, and would play something else meanwhile. */

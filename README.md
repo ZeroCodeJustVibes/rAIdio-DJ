@@ -4,7 +4,7 @@ An Android radio DJ. Tell it your mood ("90s road trip", "songs like Africa by T
 
 It does not use Spotify's developer API. It opens each song in Spotify by its link, which it finds through [ListenBrainz](https://listenbrainz.org), and follows playback through Android's media sessions. Android lowers the music while the DJ speaks.
 
-While rAIdio DJ is open, the screen stays on and a still image hides Spotify at each song change. If you are in another app, Spotify comes to the front. On a locked phone Spotify cannot open a chosen song, so it goes on with its own next songs, which the DJ announces, and the set continues after unlocking.
+While rAIdio DJ is open, the screen stays on and a still image hides Spotify at each song change. If you are in another app, Spotify comes to the front. On a locked phone Spotify cannot open a chosen song, so the current song plays to its end and the set continues after unlocking.
 
 ## Install
 

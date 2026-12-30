@@ -33,14 +33,10 @@ interface MusicPlayer {
     /** Starts [song] and returns what is really playing, or null if it could not be started. */
     suspend fun play(song: Song): NowPlaying?
     fun now(): NowPlaying?
-    /** Whether [play] cannot work now because the phone is locked. [playNext] still can. */
+    /** Whether [play] cannot work now because the phone is locked. */
     fun locked(): Boolean
-    /** Waits until [play] can work. */
+    /** Returns at once if [play] can work. Otherwise stops the music and waits until it can. */
     suspend fun awaitUnlocked()
-    /** What the player would play next by itself, if it says so. */
-    fun upNext(): Song?
-    /** Goes on to the player's own next song. */
-    suspend fun playNext(): NowPlaying?
     fun pause()
     fun resume()
 }

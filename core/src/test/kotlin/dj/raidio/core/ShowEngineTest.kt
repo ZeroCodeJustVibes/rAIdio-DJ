@@ -37,12 +37,9 @@ class ShowEngineTest {
             return NowPlaying(foreign ?: song.title, "Band", (now - at).coerceAtMost(60_000), 60_000, !paused && now - at < 60_000)
         }
         var isLocked = false
-        var hasNext = true
-        private var own = 0
+        val lockedAt = mutableListOf<Long>()
         override fun locked() = isLocked
-        override suspend fun awaitUnlocked() { while (isLocked) delay(300) }
-        override fun upNext() = if (hasNext) Song("own $own", "Band") else null
-        override suspend fun playNext(): NowPlaying? { if (!hasNext) return null; delay(300); starts += Song("own ${own++}", "Band") to now; return now() }
+        override suspend fun awaitUnlocked() { if (isLocked) { lockedAt += now; while (isLocked) delay(300) } }
         override fun pause() { paused = true }
         override fun resume() { paused = false }
     }
@@ -158,48 +155,31 @@ class ShowEngineTest {
         assertContains(dead.engine.state.value.message, "Spotify")
     }
 
-    @Test fun `locked phone goes on with the player's own songs and then returns to the set`() = runTest {
+    @Test fun `locked phone plays the song out and then waits for the unlock`() = runTest {
         val w = World(this, 15_000, 5_000)
-        val job = launch { w.engine.run("rock") }
-        advanceTimeBy(20_000)
-        w.isLocked = true
-        advanceTimeBy(120_000)
-        w.isLocked = false
-        advanceTimeBy(120_000)
-        val titles = w.starts.map { it.first.title }
-        assertEquals(listOf("rock 0", "own 0", "own 1", "rock 1", "rock 2"), titles.take(5))
-        // The DJ announced each song under the right name, after the right one.
-        val aired = w.requests.filter { it.song.title == "rock 1" }.last()
-        assertEquals("own 1", aired.previous?.title)
-        assertTrue(w.requests.any { it.song.title == "own 0" && it.previous?.title == "rock 0" })
-        assertEquals(titles, w.heard.map { it.title })
-        w.starts.zipWithNext().forEach { (a, b) -> assertTrue(b.second - a.second <= 60_000) }
-        job.cancelAndJoin()
-    }
-
-    @Test fun `unlocking in the last seconds goes back to the set without a stale talk`() = runTest {
-        val w = World(this, 15_000, 5_000)
-        val job = launch { w.engine.run("rock") }
-        advanceTimeBy(20_000)
-        w.isLocked = true
-        while (w.starts.size < 2) advanceTimeBy(500)
-        advanceTimeBy(50_000)
-        w.isLocked = false
-        advanceTimeBy(100_000)
-        assertEquals(listOf("rock 0", "own 0", "rock 1", "rock 2"), w.starts.map { it.first.title }.take(4))
-        job.cancelAndJoin()
-    }
-
-    @Test fun `locked phone without a next song waits for the unlock`() = runTest {
-        val w = World(this, 15_000, 5_000).apply { hasNext = false }
         val job = launch { w.engine.run("rock") }
         advanceTimeBy(20_000)
         w.isLocked = true
         advanceTimeBy(300_000)
         assertEquals(1, w.starts.size)
+        assertEquals(1, w.spoken.size)
+        assertTrue(w.lockedAt.single() - w.starts[0].second in 58_500..60_000)
         w.isLocked = false
         advanceTimeBy(20_000)
         assertEquals("rock 1", w.starts[1].first.title)
+        job.cancelAndJoin()
+    }
+
+    @Test fun `locking during the talk holds the song back`() = runTest {
+        val w = World(this, 15_000, 5_000)
+        val job = launch { w.engine.run("rock") }
+        while (!w.engine.state.value.speaking) advanceTimeBy(100)
+        w.isLocked = true
+        advanceTimeBy(60_000)
+        assertEquals(0, w.starts.size)
+        w.isLocked = false
+        advanceTimeBy(5_000)
+        assertEquals("rock 0", w.starts.single().first.title)
         job.cancelAndJoin()
     }
 

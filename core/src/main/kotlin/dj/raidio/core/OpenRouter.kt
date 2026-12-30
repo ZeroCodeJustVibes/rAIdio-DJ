@@ -16,6 +16,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.random.Random
 
 data class Usage(
     val inputTokens: Long = 0,
@@ -306,6 +307,8 @@ class LlmBrain(
     private val info: SongInfo,
     private val links: SpotifyLinks,
     private val onChecked: (SpotifyCheck) -> Unit = {},
+    private val topicSource: TopicSource? = null,
+    private val topics: () -> Set<Topic> = { emptySet() },
     private val model: () -> String,
 ) : Brain {
     override suspend fun pickSongs(mood: String, avoid: List<Song>, count: Int): List<Song> {
@@ -330,11 +333,18 @@ class LlmBrain(
 
     override suspend fun introMs(song: Song) = info.introMs(song)
 
-    override suspend fun script(request: ScriptRequest): String =
-        cleanScript(router.chat(model(), Prompts.SCRIPT_SYSTEM, Prompts.script(request, info.facts(request.song))))
+    override suspend fun script(request: ScriptRequest): String {
+        // Only sometimes, and never in the greeting, so the music stays the main thing.
+        val topic = if (request.opening || Random.nextFloat() >= TOPIC_CHANCE) null
+            else topics().shuffled().firstNotNullOfOrNull { topicSource?.brief(it) }
+        val full = if (topic == null) request else request.copy(topic = topic, targetSeconds = request.targetSeconds + TOPIC_SECONDS)
+        return cleanScript(router.chat(model(), Prompts.SCRIPT_SYSTEM, Prompts.script(full, info.facts(request.song))))
+    }
 
     companion object {
         private const val SPARE = 6
+        private const val TOPIC_CHANCE = 0.4f
+        private const val TOPIC_SECONDS = 8
 
         fun parseSongs(text: String): List<Song> = runCatching {
             val start = text.indexOf('{')

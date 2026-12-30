@@ -2,8 +2,17 @@ package dj.raidio.app
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import dj.raidio.core.*
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,13 +34,55 @@ class ScreensTest {
         File("build/screens").apply { mkdirs() }.resolve("$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    private fun show(theme: AppTheme, content: @Composable () -> Unit) = rule.runOnUiThread {
+        rule.activity.setContent {
+            MaterialTheme(theme.colors(rule.activity)) { Surface(Modifier.fillMaxSize()) { Column(Modifier.padding(20.dp), Arrangement.spacedBy(16.dp)) { content() } } }
+        }
+    }
+
     @Test fun `first start shows setup and the show stays locked until it is done`() {
         rule.onNodeWithText("Notification access").assertExists()
+        rule.onNodeWithText("Weather").performScrollTo().performClick()
+        rule.onNodeWithText("City for the weather").assertExists()
+        rule.onNodeWithText("Neon").performScrollTo().performClick()
         picture("settings")
-        rule.onNodeWithText("Done").performClick()
+        rule.onNodeWithText("Done").performScrollTo().performClick()
         rule.onNodeWithText("What are you in the mood for?").performTextInput("90s road trip")
-        rule.onNodeWithText("Go on air").assertIsNotEnabled()
-        rule.onNodeWithText("DJ talk: Classic radio").assertExists()
+        rule.onNodeWithContentDescription("Send").assertIsNotEnabled()
+        picture("setup")
+        rule.onNodeWithContentDescription("Stations").performClick()
+        rule.onNodeWithText("No saved stations yet", substring = true).assertExists()
+    }
+
+    @Test fun `running show can be skipped and saved`() {
+        val songs = listOf(Song("Wonderwall", "Oasis"), Song("Mr. Jones", "Counting Crows"))
+        val state = ShowState(Phase.ON_AIR, "90s road trip", Song("Africa", "Toto"), songs, speaking = true)
+        var skipped = 0
+        var saved = ""
+        val actions = ShowActions(skip = { skipped++ }, save = { saved = it })
+        show(AppTheme.AMBER) { ShowScreen(state, true, state.mood, Language.ENGLISH, null, null, false, false, actions) }
+        rule.onNodeWithText("Africa").assertDoesNotExist()
+        rule.onNodeWithText("DJ is talking").assertExists()
         picture("show")
+        rule.onNodeWithContentDescription("Next song").performClick()
+        rule.onNodeWithContentDescription("Save as station").performClick()
+        rule.onNodeWithText("Save").performClick()
+        assertEquals(1, skipped)
+        assertEquals("90s road trip", saved)
+        show(AppTheme.PAPER) { ShowScreen(state, true, state.mood, Language.ENGLISH, null, null, true, true, actions) }
+        rule.onNodeWithText("Africa").assertExists()
+        rule.onNodeWithText("Mr. Jones – Counting Crows").assertExists()
+        picture("show-details")
+    }
+
+    @Test fun `saved stations show their history and can be played`() {
+        val station = Station("Road trip", "90s road trip", 3, Language.GERMAN, "m", "v", played = listOf(Played("Africa", "Toto", 1_800_000_000_000)))
+        var played: Station? = null
+        show(AppTheme.MIDNIGHT) { StationsScreen(Library(listOf(station), station.played), true, { played = it }, {}, {}) }
+        rule.onNodeWithText("History").performClick()
+        picture("stations")
+        rule.onAllNodesWithText("Africa – Toto").assertCountEquals(2)
+        rule.onNodeWithText("Play").performClick()
+        assertEquals(station, played)
     }
 }

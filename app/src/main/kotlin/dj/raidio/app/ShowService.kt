@@ -25,7 +25,7 @@ class ShowService : Service() {
                 show = scope.launch {
                     previous?.cancelAndJoin()
                     val updates = launch { app.engine.state.collect { manager().notify(ID, notification()) } }
-                    app.engine.run(intent.getStringExtra(MOOD).orEmpty())
+                    app.engine.run(intent.getStringExtra(MOOD).orEmpty(), app.stationHistory())
                     updates.cancel()
                     stopSelf()
                 }

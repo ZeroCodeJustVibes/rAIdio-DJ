@@ -8,22 +8,31 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.PowerManager
 import android.os.SystemClock
 import android.net.Uri
 import android.provider.Settings
 import android.provider.Settings.Secure
 import dj.raidio.core.*
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Controls the installed Spotify app without its developer API: songs are opened by link, because Spotify ignores
  * requests to play from other apps, and Android's media sessions tell what is playing.
  */
 class SpotifyPlayer(
-    private val context: Context,
+    private val app: App,
     private val log: (String) -> Unit,
     private val notice: (String) -> Unit,
 ) : MusicPlayer {
+    private val context: Context = app
+    private val curtain = Curtain(app)
+    private val keyguard = context.getSystemService(KeyguardManager::class.java)
+    private val power = context.getSystemService(PowerManager::class.java)
+    override var startLatencyMs = 1_500L
+        private set
     private val listener = ComponentName(context, MediaAccessService::class.java)
     private val sessions = context.getSystemService(MediaSessionManager::class.java)
 
@@ -58,39 +67,77 @@ class SpotifyPlayer(
 
     override suspend fun play(song: Song): NowPlaying? {
         if (!hasAccess()) { log("Notification access is missing"); return null }
-        waitForUnlock()
-        val wasInFront = (context.applicationContext as App).inFront
+        if (song.trackIds.isEmpty()) log("No Spotify link for ${song.title}")
+        val front = app.front ?: return openFirst(song, comesBack = false)
+        return curtain.hide(front) { openFirst(song, comesBack = true) }
+    }
+
+    private suspend fun openFirst(song: Song, comesBack: Boolean): NowPlaying? = coroutineScope {
         for (id in song.trackIds.take(2)) {
             val began = SystemClock.elapsedRealtime()
             val before = now()
-            if (!open("spotify:track:$id")) return null
+            if (!open("spotify:track:$id")) return@coroutineScope null
+            // Don't leave the listener behind a still picture if Spotify is slow.
+            val back = launch { delay(4_000); if (comesBack) comeBack() }
             val started = confirm(song, before)
-            if (wasInFront) comeBack()
+            back.cancel()
+            if (comesBack) comeBack()
             if (started != null) {
-                log("Started in ${SystemClock.elapsedRealtime() - began} ms: ${started.title}")
-                return started
+                val took = SystemClock.elapsedRealtime() - began
+                // The first start also has to launch Spotify, so it says nothing about later ones.
+                if (before != null) startLatencyMs = (startLatencyMs + (took - started.positionMs).coerceIn(300, 5_000)) / 2
+                log("Started in $took ms: ${started.title}")
+                return@coroutineScope started
             }
             log("Link $id did not start ${song.title}; Spotify shows: ${now()?.let { "${it.title} – ${it.artist}, playing=${it.playing}" } ?: "nothing"}")
         }
-        if (song.trackIds.isEmpty()) log("No Spotify link for ${song.title}")
+        null
+    }
+
+    override fun locked() = keyguard.isKeyguardLocked || !power.isInteractive
+
+    override fun upNext(): Song? {
+        val c = controller() ?: return null
+        val queue = c.queue.orEmpty()
+        val at = queue.indexOfFirst { it.queueId == c.playbackState?.activeQueueItemId }
+        val current = c.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+        val item = (if (at >= 0) queue.getOrNull(at + 1) else queue.firstOrNull { it.description.title?.toString() != current })?.description ?: return null
+        val title = item.title?.toString()?.takeIf { it.isNotBlank() } ?: return null
+        val artist = item.subtitle?.toString()?.takeIf { it.isNotBlank() } ?: return null
+        return Song(title, artist)
+    }
+
+    /** Spotify does obey "next" from other apps, also on a locked phone. */
+    override suspend fun playNext(): NowPlaying? {
+        val before = now()
+        val controls = controller()?.transportControls ?: return null
+        controls.skipToNext()
+        repeat(50) {
+            delay(100)
+            val now = now()
+            if (now != null && now.playing && now.title.isNotEmpty() && (now.title != before?.title || now.artist != before.artist)) {
+                log("Locked: Spotify went on to ${now.title}")
+                return now
+            }
+        }
+        log("Locked: Spotify did not go on. It lists ${controller()?.queue?.size ?: 0} songs")
         return null
     }
 
     fun canOpenSongs() = Settings.canDrawOverlays(context)
 
     /** Spotify holds back a song opened on a locked phone, and would play something else meanwhile. */
-    private suspend fun waitForUnlock() {
-        val lock = context.getSystemService(KeyguardManager::class.java)
-        if (!lock.isKeyguardLocked) return
+    override suspend fun awaitUnlocked() {
+        if (!locked()) return
         log("Phone is locked, waiting")
         pause()
         notice("Unlock your phone to start the next song")
-        while (lock.isKeyguardLocked) delay(300)
+        while (locked()) delay(300)
         notice("")
     }
 
     private fun open(link: String): Boolean = try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(PACKAGE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(PACKAGE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
         true
     } catch (e: Exception) {
         log("Could not open Spotify: ${e.message}")
@@ -100,7 +147,7 @@ class SpotifyPlayer(
     private fun comeBack() {
         try {
             context.startActivity(Intent(context, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION))
         } catch (e: Exception) {
             log("Could not come back: ${e.message}")
         }

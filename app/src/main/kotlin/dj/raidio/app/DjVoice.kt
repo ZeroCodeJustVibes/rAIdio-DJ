@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.audiofx.LoudnessEnhancer
 import dj.raidio.core.Clip
 import dj.raidio.core.Voice
 import kotlinx.coroutines.CompletableDeferred
@@ -17,6 +18,8 @@ import java.io.IOException
 class DjVoice(
     private val context: Context,
     private val log: (String) -> Unit,
+    /** How much louder (or quieter) than recorded the DJ is, in decibels. */
+    private val gain: () -> Int,
     private val synthesize: suspend (String) -> ByteArray,
 ) : Voice {
     private val audio = context.getSystemService(AudioManager::class.java)
@@ -24,8 +27,8 @@ class DjVoice(
         .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(attributes)
-        // A permanent loss is just Spotify starting the next song; a transient one is a call or alarm.
-        .setOnAudioFocusChangeListener { if (it == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) stop() }.build()
+        .setOnAudioFocusChangeListener(::focusChanged).build()
+    private var regained = 0
     @Volatile private var done: CompletableDeferred<Unit>? = null
 
     override suspend fun prepare(text: String): Clip {
@@ -47,6 +50,7 @@ class DjVoice(
     }
 
     override suspend fun speak(clip: Clip) {
+        var booster: LoudnessEnhancer? = null
         val finished = CompletableDeferred<Unit>()
         done = finished
         val player = MediaPlayer()
@@ -56,15 +60,42 @@ class DjVoice(
             player.setOnCompletionListener { finished.complete(Unit) }
             player.setOnErrorListener { _, what, extra -> log("Voice playback error $what/$extra"); finished.complete(Unit); true }
             player.prepare()
+            booster = amplify(player)
+            regained = 0
             if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { log("Audio is busy, DJ stays quiet"); return }
             player.start()
             finished.await()
         } catch (e: IOException) {
             log("Voice playback failed: ${e.message}")
         } finally {
+            booster?.release()
             player.release()
             audio.abandonAudioFocusRequest(focus)
             done = null
+        }
+    }
+
+    /** A player can only turn itself down, so more than recorded needs an effect. */
+    private fun amplify(player: MediaPlayer): LoudnessEnhancer? {
+        val db = gain()
+        if (db <= 0) {
+            val volume = Math.pow(10.0, db / 20.0).toFloat()
+            player.setVolume(volume, volume)
+            return null
+        }
+        return try {
+            LoudnessEnhancer(player.audioSessionId).apply { setTargetGain(db * 100); enabled = true }
+        } catch (e: RuntimeException) {
+            log("This phone cannot make the DJ louder: ${e.message}")
+            null
+        }
+    }
+
+    private fun focusChanged(change: Int) {
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> stop() // A call or an alarm.
+            // Spotify takes over when it starts the next song. Lower it again at once, but never fight over it.
+            AudioManager.AUDIOFOCUS_LOSS -> if (done != null && regained++ < 3) duckAgain()
         }
     }
 

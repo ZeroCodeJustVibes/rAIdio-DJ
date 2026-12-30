@@ -19,10 +19,44 @@ class CoreTest {
         assertFalse(TrackMatch.matches(Song("Africa", "Toto"), "Rosanna", "Toto"))
     }
 
-    @Test fun `talk ends just before vocals`() {
-        assertEquals(0, BreakTiming.leadMs(10_000, 15_000))
-        assertEquals(3_800, BreakTiming.waitMs(10_000, 15_000, 500))
+    @Test fun `talk bridges the change and ends before vocals`() {
+        assertEquals(4_000, BreakTiming.leadMs(10_000, 15_000))
         assertEquals(5_700, BreakTiming.leadMs(10_000, 5_000))
+        assertEquals(3_000, BreakTiming.leadMs(3_000, 20_000))
+    }
+
+    @Test fun `stations survive a restart and keep their own history`() {
+        val dir = kotlin.io.path.createTempDirectory().toFile()
+        val file = java.io.File(dir, "stations.json")
+        val store = StationStore(file, { 5 })
+        val rock = Station("Rock", "90s rock", 3, Language.GERMAN, "m", "v", setOf(Topic.JOKES))
+        store.save(rock)
+        store.record(Song("A", "B"), rock.id)
+        store.record(Song("C", "D"), null)
+        val again = StationStore(file).library.value
+        assertEquals(listOf(Played("A", "B", 5)), again.stations.single().played)
+        assertEquals(listOf("A", "C"), again.recent.map { it.title })
+        store.delete(rock.id)
+        assertEquals(0, StationStore(file).library.value.stations.size)
+        file.writeText("{broken")
+        assertEquals(Library(), StationStore(file).library.value)
+        assertTrue(java.io.File(dir, "stations.json.broken").exists())
+        dir.deleteRecursively()
+    }
+
+    @Test fun `topics use live sources and are skipped without them`() = runBlocking {
+        assertEquals(listOf("Cats & dogs", "Two"), TopicSource.headlines("<channel><title>BBC</title><item><title><![CDATA[Cats &amp; dogs]]></title></item><item>\n<title>Two</title></item></channel>"))
+        MockWebServer().use { server ->
+            val url = server.url("").toString().trimEnd('/')
+            server.enqueue(MockResponse().setBody("""{"results":[{"name":"Bern","latitude":46.9,"longitude":7.4}]}"""))
+            server.enqueue(MockResponse().setBody("""{"current":{"temperature_2m":3.1,"weather_code":71},"daily":{"temperature_2m_max":[4.0],"precipitation_probability_max":[80]}}"""))
+            server.enqueue(MockResponse().setResponseCode(500))
+            val source = TopicSource(city = { "Bern" }, geoBase = url, weatherBase = url, newsBase = url)
+            assertContains(source.brief(Topic.WEATHER)!!, "Bern. Now: 3.1 °C, snow")
+            assertNull(source.brief(Topic.NEWS))
+            assertNull(TopicSource(city = { "" }).brief(Topic.WEATHER))
+            assertNotNull(source.brief(Topic.JOKES))
+        }
     }
 
     @Test fun `slider controls frequency and length`() {

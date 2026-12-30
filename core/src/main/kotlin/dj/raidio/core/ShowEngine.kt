@@ -3,6 +3,7 @@ package dj.raidio.core
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import java.io.IOException
 
@@ -24,6 +25,7 @@ class ShowEngine(
     private val music: MusicPlayer,
     private val voice: Voice,
     private val config: () -> ShowConfig,
+    private val onPlayed: (Song) -> Unit = {},
     private val log: (String) -> Unit = {},
 ) {
     private val _state = MutableStateFlow(ShowState())
@@ -34,9 +36,12 @@ class ShowEngine(
     }
     private class Segment(val song: Song, val talk: Deferred<Break?>)
 
-    private val played = mutableListOf<Song>()
+    private val played = java.util.concurrent.CopyOnWriteArrayList<Song>()
+    private var historySize = 0
     @Volatile private var skip = false
     @Volatile private var newMood: String? = null
+
+    fun playedThisShow(): List<Song> = played.drop(historySize)
 
     /** Shows a message from the player, such as why a song has to wait. */
     fun notice(message: String) = _state.update { it.copy(message = message) }
@@ -56,44 +61,70 @@ class ShowEngine(
         }
     }
 
-    suspend fun run(mood: String): Unit = try {
+    /** Runs a show. Songs in [history] were played by this station before and are not repeated. */
+    suspend fun run(mood: String, history: List<Song> = emptyList()): Unit = try {
+        played.clear()
+        played += history
+        historySize = history.size
+        newMood = null
         coroutineScope {
             _state.value = ShowState(Phase.PLANNING, mood, message = "Picking songs…")
-            setQueue(brain.pickSongs(mood, emptyList(), BATCH))
+            setQueue(brain.pickSongs(mood, played, BATCH))
             var refill: Job? = null
             var index = 0
             var failures = 0
             var previous: Song? = null
             var next = prepare(takeNext(), null, index)
+            // On a locked phone the player's own next song is played instead, and [next] waits its turn.
+            var detour: Segment? = null
             // The opening waits for its talk; later breaks are prepared while a song plays.
             _state.update { it.copy(message = "The DJ is getting ready…") }
             next.talk.join()
 
             while (true) {
-                val segment = next
+                val segment = detour ?: next
+                val own = detour != null
+                detour = null
                 skip = false
-                val started = air(segment)
-                played += segment.song
+                val started = air(segment, own)
+                if (own && started == null) {
+                    log("Spotify did not go on by itself; waiting for the phone to be unlocked")
+                    continue
+                }
+                // The player decides on a detour, so believe what it says is on.
+                val song = if (own && !TrackMatch.matches(segment.song, started!!.title, started.artist)) Song(started.title, started.artist) else segment.song
+                played += song
                 if (started == null) {
-                    log("Could not start: ${segment.song.title} – ${segment.song.artist}")
+                    log("Could not start: ${song.title} – ${song.artist}")
                     if (++failures >= MAX_FAILURES) throw IOException(
                         "Spotify did not start $MAX_FAILURES songs in a row. Open Settings and tap Test Spotify.")
                 } else {
                     failures = 0
-                    previous = segment.song
+                    if (own) _state.update { it.copy(current = song, message = "Phone is locked, so Spotify picks the songs until you unlock it") }
+                    onPlayed(song)
+                    previous = song
                     index++
                 }
-                if (_state.value.queue.isEmpty()) {
-                    refill?.join()
-                    if (_state.value.queue.isEmpty()) refill()
-                }
-                next = prepare(takeNext(), previous, index)
-                if (_state.value.queue.size < REFILL_AT && refill?.isActive != true) refill = launch {
-                    try { refill() } catch (e: CancellationException) { throw e } catch (e: Exception) { log("Refill failed: ${e.message}") }
+                if (!own) {
+                    if (_state.value.queue.isEmpty()) {
+                        refill?.join()
+                        if (_state.value.queue.isEmpty()) refill()
+                    }
+                    next = prepare(takeNext(), previous, index)
+                    if (_state.value.queue.size < REFILL_AT && refill?.isActive != true) refill = launch {
+                        try { refill() } catch (e: CancellationException) { throw e } catch (e: Exception) { log("Refill failed: ${e.message}") }
+                    }
                 }
                 if (started != null) {
-                    // A changed request replaces everything that is lined up.
-                    waitForEnd(started, next) {
+                    var stale = own // Its talk still mentions the song before the detour.
+                    detour = waitForEnd(started, { next }, onNearEnd = {
+                        if (music.locked()) music.upNext()?.let { prepare(it, previous, index) }
+                        else {
+                            if (stale) { next.talk.cancel(); next = prepare(next.song, previous, index); stale = false }
+                            null
+                        }
+                    }, onNewMood = {
+                        // A changed request replaces everything that is lined up.
                         val m = newMood!!
                         newMood = null
                         val songs = brain.pickSongs(m, played, BATCH)
@@ -102,8 +133,10 @@ class ShowEngine(
                         _state.update { it.copy(mood = m, message = "New set is ready") }
                         setQueue(songs)
                         next = prepare(takeNext(), previous, index)
-                        next
-                    }
+                        stale = false
+                    })
+                    // Unlocked too late for a fresh talk, so this change goes without one.
+                    if (detour == null && stale) { next.talk.cancel(); next = Segment(next.song, CompletableDeferred(value = null)) }
                 }
             }
         }
@@ -148,27 +181,23 @@ class ShowEngine(
         }
     })
 
-    private suspend fun air(segment: Segment): NowPlaying? = coroutineScope {
+    private suspend fun air(segment: Segment, own: Boolean): NowPlaying? = coroutineScope {
+        if (!own) music.awaitUnlocked()
+        suspend fun start() = if (own) music.playNext() else music.play(segment.song)
         val talk = withTimeoutOrNull(LATE_TALK_MS) { segment.talk.await() }
         if (talk == null) segment.talk.cancel()
         _state.update { it.copy(phase = Phase.ON_AIR, current = segment.song, djText = talk?.text.orEmpty(), message = "") }
-        if (talk == null || config().talkLevel == 0) return@coroutineScope music.play(segment.song)
+        if (talk == null || config().talkLevel == 0) return@coroutineScope start()
 
-        if (talk.leadMs == 0L) {
-            // The whole talk fits inside the intro.
-            val started = music.play(segment.song) ?: return@coroutineScope null
-            delay(BreakTiming.waitMs(talk.clip.durationMs, talk.introMs, started.positionMs))
-            if (!skip && _state.value.phase == Phase.ON_AIR) speak(talk.clip)
-            started
-        } else {
-            // Start talking over the outro of the last song, then bring in the new one underneath.
-            val speaking = launch { speak(talk.clip) }
-            delay(talk.leadMs)
-            val started = music.play(segment.song)
-            if (speaking.isActive) voice.duckAgain()
-            speaking.join()
-            started
-        }
+        // Talk over the outro of the last song and bring the new one in underneath. Asking for it early
+        // hides the time it takes to start.
+        val speaking = launch { speak(talk.clip) }
+        delay((talk.leadMs - music.startLatencyMs).coerceAtLeast(0))
+        state.first { it.phase != Phase.PAUSED }
+        val started = start()
+        if (speaking.isActive) voice.duckAgain()
+        speaking.join()
+        started
     }
 
     private suspend fun speak(clip: Clip) {
@@ -176,13 +205,20 @@ class ShowEngine(
         try { voice.speak(clip) } finally { _state.update { it.copy(speaking = false) } }
     }
 
-    private suspend fun waitForEnd(started: NowPlaying, first: Segment, onNewMood: suspend () -> Segment) {
-        var next = first
+    /** Waits until the next segment has to begin. Returns a detour if the phone is locked by then. */
+    private suspend fun waitForEnd(started: NowPlaying, next: () -> Segment, onNearEnd: () -> Segment?, onNewMood: suspend () -> Unit): Segment? {
         var remaining = Long.MAX_VALUE
+        var detour: Segment? = null
+        var nearEnd = false
+        fun result(): Segment? {
+            if (music.locked()) return detour ?: Segment(music.upNext() ?: Song("", ""), CompletableDeferred(value = null))
+            detour?.talk?.cancel()
+            return null
+        }
         while (true) {
             if (newMood != null) {
                 try {
-                    next = onNewMood()
+                    onNewMood()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -191,20 +227,24 @@ class ShowEngine(
                 }
                 remaining = 0 // The song may have ended while we were waiting for the new set.
             }
-            if (skip) return
+            if (skip) return result()
             val now = music.now()
             if (_state.value.phase != Phase.PAUSED && now != null && now.playing) {
                 if (now.title != started.title || now.artist != started.artist) {
                     // Near the end this is Spotify moving on by itself. Earlier, the listener chose something else.
-                    if (remaining < AUTO_ADVANCE_MS) return
+                    if (remaining < AUTO_ADVANCE_MS) return result()
                     _state.update { it.copy(phase = Phase.PAUSED, message = "You picked something else in Spotify. Skip to go back to the show.") }
                 } else if (now.durationMs > 0) {
                     remaining = now.durationMs - now.positionMs
-                    if (remaining <= leadOf(next) + TAIL_MS) return
+                    if (remaining <= DECIDE_MS && !nearEnd) {
+                        nearEnd = true
+                        detour = onNearEnd()
+                    }
+                    if (remaining <= maxOf(leadOf(detour ?: next()), music.startLatencyMs) + TAIL_MS) return result()
                 }
             }
             // Spotify can also just stop when a song is over.
-            if (now?.playing != true && remaining < 3_000 && _state.value.phase != Phase.PAUSED) return
+            if (now?.playing != true && remaining < 3_000 && _state.value.phase != Phase.PAUSED) return result()
             delay(POLL_MS)
         }
     }
@@ -218,7 +258,9 @@ class ShowEngine(
         const val REFILL_AT = 4
         const val MAX_FAILURES = 3
         const val POLL_MS = 250L
-        const val TAIL_MS = 1_500L
+        /** When the next song is settled: late enough to know if the phone is locked, early enough to write the talk. */
+        const val DECIDE_MS = 45_000L
+        const val TAIL_MS = 1_000L
         const val AUTO_ADVANCE_MS = 10_000L
         const val LATE_TALK_MS = 6_000L
     }

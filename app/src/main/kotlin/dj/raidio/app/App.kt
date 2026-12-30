@@ -1,11 +1,13 @@
 package dj.raidio.app
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.service.notification.NotificationListenerService
 import dj.raidio.core.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import java.io.File
 import java.io.IOException
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
@@ -26,6 +28,16 @@ class Settings(context: Context) {
     var talkLevel get() = p.getInt("talk", 3); set(v) = p.edit().putInt("talk", v).apply()
     var language get() = Language.entries[p.getInt("lang", 0)]; set(v) = p.edit().putInt("lang", v.ordinal).apply()
 
+    /** Loudness of the DJ over the music, in decibels on top of Android's own lowering. */
+    var djGain get() = p.getInt("gain", 3); set(v) = p.edit().putInt("gain", v).apply()
+    var showSong get() = p.getBoolean("showSong", false); set(v) = p.edit().putBoolean("showSong", v).apply()
+    var showQueue get() = p.getBoolean("showQueue", false); set(v) = p.edit().putBoolean("showQueue", v).apply()
+    var theme get() = AppTheme.entries.firstOrNull { it.name == p.getString("theme", null) } ?: AppTheme.AMBER; set(v) = save("theme", v.name)
+    var city get() = text("city", ""); set(v) = save("city", v)
+    var topics: Set<Topic>
+        get() = p.getStringSet("topics", null).orEmpty().mapNotNull { n -> Topic.entries.firstOrNull { it.name == n } }.toSet()
+        set(v) = p.edit().putStringSet("topics", v.map { it.name }.toSet()).apply()
+
     companion object {
         const val DEFAULT_CHAT = "anthropic/claude-haiku-5.5"
         const val DEFAULT_SPEECH = "google/gemini-3.8-flash-lite-tts"
@@ -39,8 +51,11 @@ class App : Application() {
     lateinit var router: OpenRouter
     lateinit var spotify: SpotifyPlayer
     val links = SpotifyLinks()
-    /** Whether our own screen is in front, so it can return there after Spotify opened a song. */
-    @Volatile var inFront = false
+    /** Our own screen while it is in front, so it can stay visible while Spotify opens a song. */
+    @Volatile var front: Activity? = null
+    lateinit var stations: StationStore
+    /** The saved station that is on air, if the show was started from one. */
+    val stationId = MutableStateFlow<String?>(null)
     lateinit var djVoice: DjVoice
     lateinit var engine: ShowEngine
     val spotifyCheck = MutableStateFlow<SpotifyCheck?>(null)
@@ -58,8 +73,9 @@ class App : Application() {
                     it.speechCharacters + u.speechCharacters, it.textCostUsd + u.textCostUsd)
             }
         })
+        stations = StationStore(File(filesDir, "stations.json"), log = ::note)
         spotify = SpotifyPlayer(this, ::note) { engine.notice(it) }
-        djVoice = DjVoice(this, ::note) { text ->
+        djVoice = DjVoice(this, ::note, { settings.djGain }) { text ->
             if (settings.speechModel == Settings.PHONE) phoneVoice.synthesize(text, settings.language)
             else {
                 val model = speechModels().firstOrNull { it.id == settings.speechModel } ?: throw IOException("${settings.speechModel} is not available. Choose another voice in Settings.")
@@ -69,13 +85,45 @@ class App : Application() {
             }
         }
         engine = ShowEngine(
-            brain = LlmBrain(router, SongInfo(), links, ::checked) { settings.chatModel },
+            brain = LlmBrain(router, SongInfo(), links, ::checked, TopicSource(city = { settings.city }), { settings.topics }) { settings.chatModel },
             music = spotify,
             voice = djVoice,
             config = { ShowConfig(settings.talkLevel, settings.language) },
+            onPlayed = { stations.record(it, stationId.value) },
             log = ::note,
         )
     }
+
+    fun startShow(from: Context, mood: String, station: Station? = null) {
+        if (station != null) {
+            settings.talkLevel = station.talkLevel
+            settings.language = station.language
+            settings.speechModel = station.speechModel
+            settings.voice = station.voice
+            settings.topics = station.topics
+        }
+        settings.mood = mood
+        stationId.value = station?.id
+        from.startForegroundService(ShowService.intent(from, ShowService.START).putExtra(ShowService.MOOD, mood))
+    }
+
+    /** A new request no longer belongs to the station it started from. */
+    fun changeMood(mood: String) {
+        settings.mood = mood
+        stationId.value = null
+        engine.changeMood(mood)
+    }
+
+    fun saveStation(name: String) {
+        val now = System.currentTimeMillis()
+        val station = Station(name.trim(), engine.state.value.mood, settings.talkLevel, settings.language, settings.speechModel, settings.voice, settings.topics,
+            engine.playedThisShow().map { Played(it.title, it.artist, now) })
+        stations.save(station)
+        stationId.value = station.id
+    }
+
+    /** What the station on air played before, so it does not repeat itself. */
+    fun stationHistory(): List<Song> = stations.station(stationId.value)?.played.orEmpty().takeLast(StationStore.NO_REPEAT).map { Song(it.title, it.artist) }
 
     suspend fun speechModels(): List<SpeechModel> = models.ifEmpty { router.speechModels().also { models = it } }
 

@@ -4,7 +4,7 @@ An Android radio DJ. Tell it your mood ("90s road trip", "songs like Africa by T
 
 It does not use Spotify's developer API. It opens each song in Spotify by its link, which it finds through [ListenBrainz](https://listenbrainz.org), and follows playback through Android's media sessions. Android lowers the music while the DJ speaks.
 
-Spotify briefly comes to the front at each song change and cannot start a song on a locked phone, so keep rAIdio DJ open: the screen stays on during a show.
+While rAIdio DJ is open, the screen stays on and a still image hides Spotify at each song change. If you are in another app, Spotify comes to the front. On a locked phone Spotify cannot open a chosen song, so it goes on with its own next songs, which the DJ announces, and the set continues after unlocking.
 
 ## Install
 
@@ -19,7 +19,11 @@ Spotify briefly comes to the front at each song change and cannot start a song o
 
 ## How a break is timed
 
-[LRCLIB](https://lrclib.net) lyrics give the moment the singing starts. A talk that fits in the intro is spoken inside it. A longer one begins over the end of the previous song. Without timed lyrics, the app assumes a 5-second intro. Facts come from Wikipedia, and the model is told not to state others.
+[LRCLIB](https://lrclib.net) lyrics give the moment the singing starts. The DJ starts over the end of the previous song, the new song comes in underneath, and the talk ends before the singing. Without timed lyrics, the app assumes a 5-second intro. Facts come from Wikipedia, and the model is told not to state others. Optional topics use Open-Meteo for weather, BBC headlines for news and Wikipedia for "on this day".
+
+## Stations
+
+Tap the star during a show to save it as a station: request, voice, language, talk level, topics and the songs played. A station does not repeat its last 100 songs. Everything is stored only on the phone.
 
 ## Signed updates
 

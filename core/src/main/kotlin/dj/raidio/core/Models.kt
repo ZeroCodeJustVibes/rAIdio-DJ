@@ -28,9 +28,19 @@ enum class Language(val label: String) { ENGLISH("English"), GERMAN("Deutsch") }
 data class ShowConfig(val talkLevel: Int = 3, val language: Language = Language.ENGLISH)
 
 interface MusicPlayer {
+    /** How long a song usually takes from [play] until it is heard. */
+    val startLatencyMs: Long
     /** Starts [song] and returns what is really playing, or null if it could not be started. */
     suspend fun play(song: Song): NowPlaying?
     fun now(): NowPlaying?
+    /** Whether [play] cannot work now because the phone is locked. [playNext] still can. */
+    fun locked(): Boolean
+    /** Waits until [play] can work. */
+    suspend fun awaitUnlocked()
+    /** What the player would play next by itself, if it says so. */
+    fun upNext(): Song?
+    /** Goes on to the player's own next song. */
+    suspend fun playNext(): NowPlaying?
     fun pause()
     fun resume()
 }
@@ -58,4 +68,6 @@ data class ScriptRequest(
     val opening: Boolean,
     val targetSeconds: Int,
     val language: Language,
+    /** Something else to chat about in this break. */
+    val topic: String? = null,
 )

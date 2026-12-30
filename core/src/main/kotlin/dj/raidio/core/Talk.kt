@@ -22,17 +22,12 @@ object TalkPolicy {
 object BreakTiming {
     const val UNKNOWN_INTRO_MS = 5_000L
     const val GAP_BEFORE_VOCALS_MS = 700L
+    /** The DJ always starts at least this long before the song change, so there is never a silent gap. */
+    const val BRIDGE_MS = 4_000L
 
-    /** How long the DJ talks before the new song has to start. 0 means the talk fits inside the intro. */
+    /** How long the DJ talks over the old song before the new one is heard. */
     fun leadMs(speechMs: Long, introMs: Long?): Long =
-        (speechMs + GAP_BEFORE_VOCALS_MS - (introMs ?: UNKNOWN_INTRO_MS)).coerceAtLeast(0)
-
-    /** With the song already at [positionMs], how long to wait so the talk ends just before the vocals. */
-    fun waitMs(speechMs: Long, introMs: Long?, positionMs: Long): Long {
-        val slack = (introMs ?: UNKNOWN_INTRO_MS) - GAP_BEFORE_VOCALS_MS - speechMs - positionMs
-        // On a very long intro, don't leave the listener waiting for the DJ.
-        return slack.coerceIn(0, 8_000)
-    }
+        maxOf(speechMs + GAP_BEFORE_VOCALS_MS - (introMs ?: UNKNOWN_INTRO_MS), minOf(speechMs, BRIDGE_MS))
 }
 
 object Lrc {

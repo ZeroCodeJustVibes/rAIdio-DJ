@@ -32,6 +32,8 @@ interface MusicPlayer {
     val startLatencyMs: Long
     /** Starts [song] and returns what is really playing, or null if it could not be started. */
     suspend fun play(song: Song): NowPlaying?
+    /** Puts [song] in the player's own queue, if it can, so it follows even if [play] comes too late. */
+    suspend fun lineUp(song: Song) {}
     fun now(): NowPlaying?
     /** Whether [play] cannot work now because the phone is locked. */
     fun locked(): Boolean
@@ -39,6 +41,35 @@ interface MusicPlayer {
     suspend fun awaitUnlocked()
     fun pause()
     fun resume()
+}
+
+/**
+ * Keeps track of what we put in the player's queue. Songs cannot be taken out again, so once something else
+ * may be in front of ours, going on to the queue is no longer safe and songs are started directly.
+ */
+class LineUp {
+    private var waiting: String? = null
+    var trusted = true
+        private set
+
+    /** Whether to queue [id] now. */
+    fun add(id: String): Boolean {
+        if (waiting == id) return false
+        if (waiting != null) trusted = false
+        if (trusted) waiting = id
+        return trusted
+    }
+
+    /** Whether [id] is the next song in the queue. Either way, the queue is not expected to hold it afterwards. */
+    fun take(id: String): Boolean {
+        val hit = trusted && waiting == id
+        if (waiting != null && !hit) trusted = false
+        waiting = null
+        return hit
+    }
+
+    /** The queue held something else, or it is not known whether a song got in. */
+    fun distrust() { trusted = false; waiting = null }
 }
 
 interface Voice {

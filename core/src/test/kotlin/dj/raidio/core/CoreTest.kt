@@ -25,6 +25,22 @@ class CoreTest {
         assertEquals(3_000, BreakTiming.leadMs(3_000, 20_000))
     }
 
+    @Test fun `queue is only used while it holds nothing but our next song`() {
+        val q = LineUp()
+        assertTrue(q.add("a"))
+        assertFalse(q.add("a"))
+        assertTrue(q.take("a"))
+        assertFalse(q.take("b"))
+        assertTrue(q.add("c"))
+        // The mood changed after c was queued, so d would come after it.
+        assertFalse(q.add("d"))
+        assertFalse(q.take("d"))
+        assertFalse(q.trusted)
+        val skipped = LineUp().apply { add("a") }
+        assertFalse(skipped.take("b"))
+        assertFalse(skipped.add("c"))
+    }
+
     @Test fun `stations survive a restart and keep their own history`() {
         val dir = kotlin.io.path.createTempDirectory().toFile()
         val file = java.io.File(dir, "stations.json")

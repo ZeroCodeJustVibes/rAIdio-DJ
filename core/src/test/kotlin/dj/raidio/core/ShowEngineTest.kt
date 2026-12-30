@@ -40,6 +40,8 @@ class ShowEngineTest {
         val lockedAt = mutableListOf<Long>()
         override fun locked() = isLocked
         override suspend fun awaitUnlocked() { if (isLocked) { lockedAt += now; while (isLocked) delay(300) } }
+        val linedUp = mutableListOf<Pair<Song, Long>>()
+        override suspend fun lineUp(song: Song) { linedUp += song to now }
         override fun pause() { paused = true }
         override fun resume() { paused = false }
     }
@@ -180,6 +182,15 @@ class ShowEngineTest {
         w.isLocked = false
         advanceTimeBy(5_000)
         assertEquals("rock 0", w.starts.single().first.title)
+        job.cancelAndJoin()
+    }
+
+    @Test fun `each next song is lined up once in the last half minute`() = runTest {
+        val w = World(this, 15_000, 5_000)
+        val job = launch { w.engine.run("rock") }
+        advanceTimeBy(200_000)
+        assertEquals(w.starts.drop(1).map { it.first }, w.linedUp.map { it.first }.take(w.starts.size - 1))
+        w.linedUp.zip(w.starts).forEach { (l, s) -> assertTrue(l.second - s.second in 29_000..32_000, "${l.second - s.second}") }
         job.cancelAndJoin()
     }
 

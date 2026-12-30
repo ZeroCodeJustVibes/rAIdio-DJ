@@ -52,8 +52,9 @@ private fun Root(app: App, activity: ComponentActivity, onTheme: (AppTheme) -> U
         onPauseOrDispose { app.front = null }
     }
     val state by app.engine.state.collectAsStateWithLifecycle()
-    // Spotify cannot open a chosen song on a locked phone, so the screen stays on during a show.
-    val live = state.phase == Phase.PLANNING || state.phase == Phase.ON_AIR
+    // Without its official connection, Spotify cannot open a chosen song on a locked phone, so the screen stays on.
+    val connected by app.remote.connected.collectAsStateWithLifecycle()
+    val live = !connected && (state.phase == Phase.PLANNING || state.phase == Phase.ON_AIR)
     DisposableEffect(live) {
         if (live) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }

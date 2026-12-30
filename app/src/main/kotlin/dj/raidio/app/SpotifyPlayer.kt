@@ -19,16 +19,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Controls the installed Spotify app without its developer API: songs are opened by link, because Spotify ignores
- * requests to play from other apps, and Android's media sessions tell what is playing.
+ * Controls the installed Spotify app. With a Client ID, songs are started through Spotify's official connection.
+ * Without one they are opened by link, because Spotify ignores requests to play from unknown apps. Android's media
+ * sessions tell what is playing in both cases.
  */
 class SpotifyPlayer(
     private val app: App,
+    private val remote: SpotifyRemote,
     private val log: (String) -> Unit,
     private val notice: (String) -> Unit,
 ) : MusicPlayer {
     private val context: Context = app
     private val curtain = Curtain(app)
+    private val lineUp = LineUp()
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
     private val power = context.getSystemService(PowerManager::class.java)
     override var startLatencyMs = 1_500L
@@ -68,6 +71,11 @@ class SpotifyPlayer(
     override suspend fun play(song: Song): NowPlaying? {
         if (!hasAccess()) { log("Notification access is missing"); return null }
         if (song.trackIds.isEmpty()) log("No Spotify link for ${song.title}")
+        if (remote.ready()) {
+            startRemotely(song)?.let { return it }
+            // Nothing can be opened on a locked phone, so wait there.
+            if (phoneLocked()) waitForUnlock()
+        }
         val front = app.front ?: return openFirst(song, comesBack = false)
         return curtain.hide(front) { openFirst(song, comesBack = true) }
     }
@@ -94,17 +102,86 @@ class SpotifyPlayer(
         null
     }
 
-    override fun locked() = keyguard.isKeyguardLocked || !power.isInteractive
+    private suspend fun startRemotely(song: Song): NowPlaying? {
+        val first = song.trackIds.firstOrNull() ?: return null
+        val began = SystemClock.elapsedRealtime()
+        val before = now()
+        fun started(now: NowPlaying, how: String) = now.also {
+            val took = SystemClock.elapsedRealtime() - began
+            if (before != null) startLatencyMs = (startLatencyMs + (took - it.positionMs).coerceIn(300, 5_000)) / 2
+            log("$how in $took ms: ${it.title}${if (phoneLocked()) " (phone locked)" else ""}")
+        }
+        if (lineUp.take(first)) {
+            // Spotify may have gone on to it already.
+            if (before != null && before.playing && TrackMatch.matches(song, before.title, before.artist)) return started(before, "From the queue")
+            if (remote.next()) confirmQueued(song, first)?.let { return started(it, "From the queue") }
+            lineUp.distrust()
+            log("The queue held something else, so songs are started directly from now on")
+        }
+        for (id in song.trackIds.take(2)) {
+            if (remote.play(id)) confirm(song, before)?.let { return started(it, "Started") }
+            if (!remote.isConnected()) return null
+        }
+        return null
+    }
+
+    private suspend fun confirmQueued(song: Song, id: String): NowPlaying? {
+        repeat(25) {
+            delay(100)
+            val now = now()
+            if (now != null && now.playing && (TrackMatch.matches(song, now.title, now.artist) || remote.current() == "spotify:track:$id")) return now
+        }
+        return null
+    }
+
+    override suspend fun lineUp(song: Song) {
+        val id = song.trackIds.firstOrNull() ?: return
+        if (!remote.ready() || !lineUp.add(id)) return
+        if (remote.queue(id)) log("Queued: ${song.title}") else lineUp.distrust()
+    }
+
+    /** Plays the end of one song, queues the next and reports whether Spotify went on to it. */
+    suspend fun testQueue(first: Song, second: Song, tell: (String) -> Unit): String {
+        remote.connect(ask = true)
+        if (!hasAccess()) return "Turn on notification access first."
+        val on = startRemotely(first) ?: return "Spotify did not start the song. See the log below."
+        lineUp(second)
+        if (!lineUp.trusted) return "Spotify did not queue the song. Close rAIdio DJ completely, then try again."
+        remote.seek(on.durationMs - 25_000)
+        tell("Lock your phone now. In 25 seconds, ${second.title} should start by itself.")
+        var locked = false
+        repeat(90) {
+            delay(500)
+            locked = locked || phoneLocked()
+            val now = now()
+            if (now != null && now.playing && TrackMatch.matches(second, now.title, now.artist)) {
+                lineUp.take(second.trackIds.first())
+                val result = if (locked) "The queue works on the locked phone" else "The queue works, but the phone was not locked"
+                log(result)
+                return result
+            }
+        }
+        lineUp.distrust()
+        return "Spotify did not go on to ${second.title}. It shows: ${now()?.title ?: "nothing"}".also(log)
+    }
+
+    private fun phoneLocked() = keyguard.isKeyguardLocked || !power.isInteractive
+
+    override fun locked() = phoneLocked() && !remote.isConnected()
 
     fun canOpenSongs() = Settings.canDrawOverlays(context)
 
     /** Spotify holds back a song opened on a locked phone, and would play something else meanwhile. */
     override suspend fun awaitUnlocked() {
-        if (!locked()) return
+        if (remote.ready() || !phoneLocked()) return
+        waitForUnlock()
+    }
+
+    private suspend fun waitForUnlock() {
         log("Phone is locked, waiting")
         pause()
         notice("Unlock your phone to start the next song")
-        while (locked()) delay(300)
+        while (phoneLocked()) delay(300)
         notice("")
     }
 

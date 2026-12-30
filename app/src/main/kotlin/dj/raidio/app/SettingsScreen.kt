@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings as AndroidSettings
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -67,6 +68,36 @@ fun SettingsScreen(app: App, activity: ComponentActivity, access: Boolean, overl
         else "Also allow rAIdio DJ to appear over other apps. Spotify only plays a song that is opened in it, and Android needs this permission to do that and come back here.")
     OutlinedButton({ open(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION) }) { Text("Appear over other apps") }
 
+    val idle = state.phase == Phase.IDLE || state.phase == Phase.STOPPED
+    val connected by app.remote.connected.collectAsStateWithLifecycle()
+    var clientId by remember { mutableStateOf(s.spotifyClientId) }
+    var spotifyStatus by remember { mutableStateOf("") }
+    fun trySpotify(block: suspend () -> String) = scope.launch {
+        spotifyStatus = try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: "Failed" }
+    }
+    Text("Locked phone (optional)", fontWeight = FontWeight.Bold)
+    Hint("With your own Spotify Client ID and Spotify Premium, songs also change on a locked phone and Spotify stays in the background.")
+    Field("Spotify Client ID", clientId) { clientId = it.trim(); s.spotifyClientId = it; app.remote.disconnect(); spotifyStatus = "" }
+    if (clientId.isNotEmpty()) {
+        Hint("Add these to your app at developer.spotify.com under Settings, Edit. Tap one to copy it.")
+        val clipboard = activity.getSystemService(ClipboardManager::class.java)
+        val fingerprint = remember { app.remote.fingerprint() }
+        listOfNotNull("Redirect URI" to SpotifyRemote.REDIRECT_URI, "Android package" to activity.packageName, fingerprint?.let { "SHA-1 fingerprint" to it }).forEach { (name, value) ->
+            Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Copy") { clipboard.setPrimaryClip(ClipData.newPlainText(name, value)); spotifyStatus = "$name copied" }) {
+                Hint(name); Text(value, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton({ spotifyStatus = "Connecting…"; trySpotify { app.remote.connect(ask = true); "" } }, enabled = idle && !connected) { Text("Connect Spotify") }
+            OutlinedButton({ spotifyStatus = "Finding two songs…"; trySpotify {
+                val songs = app.links.resolve(listOf(Song("Africa", "Toto"), Song("Take On Me", "a-ha")))
+                if (songs.size < 2) "Could not find the test songs. Try again later."
+                else app.spotify.testQueue(songs[0], songs[1]) { spotifyStatus = it }
+            } }, enabled = idle) { Text("Test queue") }
+        }
+        Text(spotifyStatus.ifEmpty { if (connected) "Connected to Spotify" else "Not connected" }, color = MaterialTheme.colorScheme.primary)
+    }
+
     Section("2. OpenRouter")
     Field("API key", s.apiKey, secret = true) { s.apiKey = it }
     Field("Text model", s.chatModel) { s.chatModel = it }
@@ -127,7 +158,6 @@ fun SettingsScreen(app: App, activity: ComponentActivity, access: Boolean, overl
     Toggle("Show upcoming songs", s.showQueue) { s.showQueue = it }
 
     Section("6. Test")
-    val idle = state.phase == Phase.IDLE || state.phase == Phase.STOPPED
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilledTonalButton({ status = "Making a sample…"; attempt {
             val sample = if (language == Language.GERMAN) "Schön, dass du da bist. Du hörst dein eigenes Radio, und die Nacht ist noch jung."

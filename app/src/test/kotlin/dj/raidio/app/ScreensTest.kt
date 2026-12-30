@@ -54,6 +54,16 @@ class ScreensTest {
         rule.onNodeWithText("No saved stations yet", substring = true).assertExists()
     }
 
+    @Test fun `Spotify connection explains what is missing`() {
+        rule.onNodeWithText("Connect Spotify").assertDoesNotExist()
+        rule.onNodeWithText("Spotify Client ID").performScrollTo().performTextInput("0123456789abcdef")
+        rule.onNodeWithText("raidio-dj://callback").assertExists()
+        rule.onNodeWithText("dj.raidio.app").assertExists()
+        rule.onNodeWithText("Connect Spotify").performScrollTo().performClick()
+        rule.waitUntil(8_000) { rule.onAllNodesWithText("Spotify is not installed").fetchSemanticsNodes().isNotEmpty() }
+        picture("connect")
+    }
+
     @Test fun `running show can be skipped and saved`() {
         val songs = listOf(Song("Wonderwall", "Oasis"), Song("Mr. Jones", "Counting Crows"))
         val state = ShowState(Phase.ON_AIR, "90s road trip", Song("Africa", "Toto"), songs, speaking = true)

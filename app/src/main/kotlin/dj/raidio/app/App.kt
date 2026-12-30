@@ -28,6 +28,9 @@ class Settings(context: Context) {
     var talkLevel get() = p.getInt("talk", 3); set(v) = p.edit().putInt("talk", v).apply()
     var language get() = Language.entries[p.getInt("lang", 0)]; set(v) = p.edit().putInt("lang", v.ordinal).apply()
 
+    /** Optional. With it, Spotify's official connection is used. */
+    var spotifyClientId get() = text("clientId", ""); set(v) = save("clientId", v)
+
     /** Loudness of the DJ over the music, in decibels on top of Android's own lowering. */
     var djGain get() = p.getInt("gain", 3); set(v) = p.edit().putInt("gain", v).apply()
     var showSong get() = p.getBoolean("showSong", false); set(v) = p.edit().putBoolean("showSong", v).apply()
@@ -50,6 +53,7 @@ class App : Application() {
     lateinit var settings: Settings
     lateinit var router: OpenRouter
     lateinit var spotify: SpotifyPlayer
+    lateinit var remote: SpotifyRemote
     val links = SpotifyLinks()
     /** Our own screen while it is in front, so it can stay visible while Spotify opens a song. */
     @Volatile var front: Activity? = null
@@ -74,7 +78,8 @@ class App : Application() {
             }
         })
         stations = StationStore(File(filesDir, "stations.json"), log = ::note)
-        spotify = SpotifyPlayer(this, ::note) { engine.notice(it) }
+        remote = SpotifyRemote(this, ::note)
+        spotify = SpotifyPlayer(this, remote, ::note) { engine.notice(it) }
         djVoice = DjVoice(this, ::note, { settings.djGain }) { text ->
             if (settings.speechModel == Settings.PHONE) phoneVoice.synthesize(text, settings.language)
             else {

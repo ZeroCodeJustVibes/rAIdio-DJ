@@ -183,6 +183,7 @@ class ShowEngine(
     /** Waits until the next segment has to begin. */
     private suspend fun waitForEnd(started: NowPlaying, next: () -> Segment, onNewMood: suspend () -> Unit) {
         var remaining = Long.MAX_VALUE
+        var linedUp: Song? = null
         while (true) {
             if (newMood != null) {
                 try {
@@ -204,6 +205,9 @@ class ShowEngine(
                     _state.update { it.copy(phase = Phase.PAUSED, message = "You picked something else in Spotify. Skip to go back to the show.") }
                 } else if (now.durationMs > 0) {
                     remaining = now.durationMs - now.positionMs
+                    // Late, because a queued song cannot be taken back when the listener changes the mood.
+                    val song = next().song
+                    if (remaining <= LINE_UP_MS && linedUp != song) { linedUp = song; music.lineUp(song) }
                     // A locked phone cannot start the next song, so let this one play out first.
                     val lead = if (music.locked()) 0 else maxOf(leadOf(next()), music.startLatencyMs)
                     if (remaining <= lead + TAIL_MS) return
@@ -224,6 +228,7 @@ class ShowEngine(
         const val REFILL_AT = 4
         const val MAX_FAILURES = 3
         const val POLL_MS = 250L
+        const val LINE_UP_MS = 30_000L
         const val TAIL_MS = 1_000L
         const val AUTO_ADVANCE_MS = 10_000L
         const val LATE_TALK_MS = 6_000L

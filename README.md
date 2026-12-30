@@ -2,9 +2,15 @@
 
 An Android radio DJ. Tell it your mood ("90s road trip", "songs like Africa by Toto"). A language model picks the songs, your installed Spotify app plays them, and an AI voice talks over the intros and stops as the singing starts.
 
-It does not use Spotify's developer API. It opens each song in Spotify by its link, which it finds through [ListenBrainz](https://listenbrainz.org), and follows playback through Android's media sessions. Android lowers the music while the DJ speaks.
+Without setup at Spotify, it opens each song in Spotify by its link, which it finds through [ListenBrainz](https://listenbrainz.org), and follows playback through Android's media sessions. Android lowers the music while the DJ speaks.
 
 While rAIdio DJ is open, the screen stays on and a still image hides Spotify at each song change. If you are in another app, Spotify comes to the front. On a locked phone Spotify cannot open a chosen song, so the current song plays to its end and the set continues after unlocking.
+
+## Locked phone (optional)
+
+With Spotify Premium and a Client ID, the app uses Spotify's official [App Remote SDK](https://github.com/spotify/android-sdk) instead. Songs can then start with the phone locked, and Spotify stays in the background. The next song is also put in Spotify's queue half a minute early.
+
+Enter the Client ID in **Settings**, add the three values shown there to that app in the [Spotify dashboard](https://developer.spotify.com/dashboard), then tap **Connect Spotify** and **Test queue**. An existing Client ID may be shared with another app. The SDK in `app/libs` is under the Apache License 2.0.
 
 ## Install
 

@@ -17,6 +17,7 @@ import dj.raidio.core.*
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 /**
  * Controls the installed Spotify app. With a Client ID, songs are started through Spotify's official connection.
@@ -142,7 +143,6 @@ class SpotifyPlayer(
 
     /** Plays the end of one song, queues the next and reports whether Spotify went on to it. */
     suspend fun testQueue(first: Song, second: Song, tell: (String) -> Unit): String {
-        remote.connect(ask = true)
         if (!hasAccess()) return "Turn on notification access first."
         val on = startRemotely(first) ?: return "Spotify did not start the song. See the log below."
         lineUp(second)
@@ -191,6 +191,18 @@ class SpotifyPlayer(
     } catch (e: Exception) {
         log("Could not open Spotify: ${e.message}")
         false
+    }
+
+    /** Runs [block] with Spotify on the screen, then returns here. */
+    suspend fun withSpotifyOpen(block: suspend () -> Unit) {
+        val intent = context.packageManager.getLaunchIntentForPackage(PACKAGE) ?: throw IOException("Spotify is not installed")
+        context.startActivity(intent)
+        try {
+            delay(2_000)
+            block()
+        } finally {
+            comeBack()
+        }
     }
 
     private fun comeBack() {

@@ -6,6 +6,8 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings as AndroidSettings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -21,8 +23,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.spotify.sdk.android.auth.AuthorizationClient
+import com.spotify.sdk.android.auth.AuthorizationResponse
 import dj.raidio.core.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -87,13 +92,29 @@ fun SettingsScreen(app: App, activity: ComponentActivity, access: Boolean, overl
                 Hint(name); Text(value, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
             }
         }
+        var answer by remember { mutableStateOf<CompletableDeferred<AuthorizationResponse>?>(null) }
+        val loginPage = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            answer?.complete(AuthorizationClient.getResponse(it.resultCode, it.data))
+        }
+        suspend fun connect() = app.remote.connectWithApproval(
+            login = { request ->
+                val waiting = CompletableDeferred<AuthorizationResponse>().also { answer = it }
+                loginPage.launch(AuthorizationClient.createLoginActivityIntent(activity, request))
+                waiting.await()
+            },
+            inFrontOfSpotify = app.spotify::withSpotifyOpen, tell = { spotifyStatus = it },
+        )
+        var busy by remember { mutableStateOf(false) }
+        fun connecting(block: suspend () -> String) { busy = true; trySpotify(block).invokeOnCompletion { busy = false } }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton({ spotifyStatus = "Connecting…"; trySpotify { app.remote.connect(ask = true); "" } }, enabled = idle && !connected) { Text("Connect Spotify") }
-            OutlinedButton({ spotifyStatus = "Finding two songs…"; trySpotify {
+            FilledTonalButton({ connecting { connect(); "" } }, enabled = idle && !connected && !busy) { Text("Connect Spotify") }
+            OutlinedButton({ connecting {
+                connect()
+                spotifyStatus = "Finding two songs…"
                 val songs = app.links.resolve(listOf(Song("Africa", "Toto"), Song("Take On Me", "a-ha")))
                 if (songs.size < 2) "Could not find the test songs. Try again later."
                 else app.spotify.testQueue(songs[0], songs[1]) { spotifyStatus = it }
-            } }, enabled = idle) { Text("Test queue") }
+            } }, enabled = idle && !busy) { Text("Test queue") }
         }
         Text(spotifyStatus.ifEmpty { if (connected) "Connected to Spotify" else "Not connected" }, color = MaterialTheme.colorScheme.primary)
     }

@@ -43,6 +43,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     // Spotify's App Remote SDK is only published as a file: https://github.com/spotify/android-sdk
     implementation(files("libs/spotify-app-remote/spotify-app-remote-release-0.8.0.aar"))
+    implementation("com.spotify.android:auth:5.0.0")
     implementation("com.google.code.gson:gson:2.11.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")

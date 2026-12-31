@@ -10,6 +10,8 @@ import com.spotify.android.appremote.api.SpotifyAppRemote
 import com.spotify.android.appremote.api.error.*
 import com.spotify.protocol.client.CallResult
 import com.spotify.protocol.types.PlayerState
+import com.spotify.sdk.android.auth.AuthorizationRequest
+import com.spotify.sdk.android.auth.AuthorizationResponse
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,14 +38,47 @@ class SpotifyRemote(private val app: App, private val log: (String) -> Unit) {
         if (isConnected()) return true
         if (failedAt != 0L && SystemClock.elapsedRealtime() - failedAt < RETRY_MS) return false
         return try {
-            connect(ask = false); true
+            connect(); true
         } catch (e: IOException) {
             log("Spotify connection: ${e.message}"); false
         }
     }
 
-    /** Connects, and lets Spotify [ask] for approval if it has not been given yet. */
-    suspend fun connect(ask: Boolean) = turn.withLock {
+    /**
+     * Connects, and gets the listener's approval first if needed. The SDK can ask for it too, but newer Android
+     * versions block that window, and then it waits for hours without an answer. So [login] opens Spotify's login
+     * page from our own screen.
+     */
+    suspend fun connectWithApproval(login: suspend (AuthorizationRequest) -> AuthorizationResponse, inFrontOfSpotify: suspend (suspend () -> Unit) -> Unit, tell: (String) -> Unit) {
+        tell("Connecting…")
+        val first = try { return connect() } catch (e: IOException) { e }
+        log("Not connected yet: ${first.message}")
+        if (first.cause is CouldNotFindSpotifyApp || first.cause is NotLoggedInException || first.cause is OfflineModeException) throw first
+
+        tell("Approve rAIdio DJ in Spotify…")
+        val answer = login(AuthorizationRequest.Builder(app.settings.spotifyClientId, AuthorizationResponse.Type.TOKEN, REDIRECT_URI)
+            .setScopes(arrayOf("app-remote-control")).build())
+        // Only the approval matters. The token is for Spotify's web API, which is not used, so it is dropped.
+        log("Spotify login: ${answer.type.name}${answer.error?.let { ", $it" }.orEmpty()}")
+        when (answer.type) {
+            AuthorizationResponse.Type.TOKEN, AuthorizationResponse.Type.CODE -> {}
+            AuthorizationResponse.Type.ERROR -> throw IOException("Spotify refused the login: ${answer.error}. Check the Client ID and the three values above in your Spotify dashboard.")
+            else -> throw IOException("The Spotify login was closed before it was finished. If it closed by itself, check the three values above in your Spotify dashboard.")
+        }
+
+        tell("Approved. Connecting…")
+        try {
+            return connect()
+        } catch (e: IOException) {
+            log("Still not connected: ${e.message}")
+        }
+        // Spotify may open its own window while it is in front itself.
+        tell("Trying once more with Spotify open…")
+        inFrontOfSpotify { connect(ask = true, waitMs = 30_000) }
+    }
+
+    /** Connects if the listener has approved it before. */
+    suspend fun connect(ask: Boolean = false, waitMs: Long = 8_000) = turn.withLock {
         if (isConnected()) return@withLock
         val result = CompletableDeferred<SpotifyAppRemote>()
         try {
@@ -63,7 +98,7 @@ class SpotifyRemote(private val app: App, private val log: (String) -> Unit) {
                     }
                 })
             }
-            remote = withTimeout(if (ask) 120_000 else 6_000) { result.await() }
+            remote = withTimeout(waitMs) { result.await() }
             failedAt = 0
             _connected.value = true
             log("Connected to Spotify")

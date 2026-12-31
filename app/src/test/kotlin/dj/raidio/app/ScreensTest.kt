@@ -1,7 +1,10 @@
 package dj.raidio.app
 
+import android.content.ComponentName
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.net.Uri
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -11,12 +14,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import com.spotify.sdk.android.auth.*
 import dj.raidio.core.*
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
@@ -62,6 +68,20 @@ class ScreensTest {
         rule.onNodeWithText("Connect Spotify").performScrollTo().performClick()
         rule.waitUntil(8_000) { rule.onAllNodesWithText("Spotify is not installed").fetchSemanticsNodes().isNotEmpty() }
         picture("connect")
+    }
+
+    @Test fun `Spotify login page opens with our redirect`() {
+        val activity = rule.activity
+        val request = AuthorizationRequest.Builder("0123456789abcdef", AuthorizationResponse.Type.TOKEN, SpotifyRemote.REDIRECT_URI).setScopes(arrayOf("app-remote-control")).build()
+        val redirect = ComponentName(activity, "com.spotify.sdk.android.auth.browser.RedirectUriReceiverActivity")
+        assertEquals(redirect, Intent(Intent.ACTION_VIEW, Uri.parse(SpotifyRemote.REDIRECT_URI)).setPackage(activity.packageName).resolveActivity(activity.packageManager))
+        val intent = AuthorizationClient.createLoginActivityIntent(activity, request)
+        val login = Robolectric.buildActivity(LoginActivity::class.java, intent)
+        shadowOf(login.get()).setCallingActivity(activity.componentName)
+        login.create()
+        val opened = generateSequence { shadowOf(activity.application).nextStartedActivity }.firstOrNull { it.data?.host == "accounts.spotify.com" }
+        assertEquals(SpotifyRemote.REDIRECT_URI, opened?.data?.getQueryParameter("redirect_uri"))
+        assertEquals("app-remote-control", opened?.data?.getQueryParameter("scope"))
     }
 
     @Test fun `running show can be skipped and saved`() {

@@ -29,6 +29,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Receives the answer when Spotify's login page opens in the browser instead of in its app. -->
+        <activity android:name="com.spotify.sdk.android.auth.browser.RedirectUriReceiverActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="raidio-dj" android:host="callback" />
+            </intent-filter>
+        </activity>
         <service
             android:name=".ShowService"
             android:exported="false"

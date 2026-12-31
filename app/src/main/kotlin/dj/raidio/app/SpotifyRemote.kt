@@ -101,6 +101,7 @@ class SpotifyRemote(private val app: App, private val log: (String) -> Unit) {
             remote = withTimeout(waitMs) { result.await() }
             failedAt = 0
             _connected.value = true
+            app.settings.spotifyLinked = true
             log("Connected to Spotify")
         } catch (e: Throwable) {
             result.cancel()
@@ -164,7 +165,7 @@ class SpotifyRemote(private val app: App, private val log: (String) -> Unit) {
         is CouldNotFindSpotifyApp -> "Spotify is not installed"
         is NotLoggedInException -> "Sign in to the Spotify app first"
         is OfflineModeException -> "Turn off offline mode in Spotify"
-        is UserNotAuthorizedException -> "Spotify access is not approved. Tap Connect Spotify in Settings. (${e.message})"
+        is UserNotAuthorizedException -> "Spotify access is not approved. Open Settings, Spotify and tap Connect Spotify. (${e.message})"
         is AuthenticationFailedException -> "Spotify does not accept this app. Check the Client ID and the three entries in your Spotify dashboard. (${e.message})"
         is UnsupportedFeatureVersionException -> "Update the Spotify app"
         is SpotifyDisconnectedException, is SpotifyConnectionTerminatedException -> "Spotify closed the connection"

@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -26,7 +27,12 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dj.raidio.core.*
 
-private enum class Page(val title: String) { SHOW("rAIdio DJ"), STATIONS("Stations"), SETTINGS("Settings") }
+/** The screens. Back leads to the [parent]. */
+enum class Page(val title: String, val parent: Page? = null) {
+    SHOW("rAIdio DJ"), STATIONS("Stations", SHOW), SETTINGS("Settings", SHOW),
+    SPOTIFY("Spotify", SETTINGS), ACCOUNT("AI account", SETTINGS), VOICE("Voice", SETTINGS), DJ("What the DJ says", SETTINGS),
+    LOOK("Look", SETTINGS), USAGE("Usage and log", SETTINGS),
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,7 +65,7 @@ private fun Root(app: App, activity: ComponentActivity, onTheme: (AppTheme) -> U
         if (live) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
-    var page by remember { mutableStateOf(if (access && overlay && app.settings.apiKey.isNotBlank()) Page.SHOW else Page.SETTINGS) }
+    var page by rememberSaveable { mutableStateOf(if (access && overlay && app.settings.apiKey.isNotBlank()) Page.SHOW else Page.SETTINGS) }
     val ready = access && overlay && app.settings.apiKey.isNotBlank()
 
     // The show starts whatever the answer is; without it only the notification is missing.
@@ -77,15 +83,16 @@ private fun Root(app: App, activity: ComponentActivity, onTheme: (AppTheme) -> U
         )
     }
 
-    BackHandler(page != Page.SHOW) { page = Page.SHOW }
+    BackHandler(page != Page.SHOW) { page = page.parent ?: Page.SHOW }
     key(page) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(16.dp)) {
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Text(page.title, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                page.parent?.let { IconButton({ page = it }) { Icon(painterResource(R.drawable.ic_back), "Back") } }
+                Text(page.title, Modifier.weight(1f), fontSize = 28.sp, fontWeight = FontWeight.Bold)
                 if (page == Page.SHOW) Row {
                     IconButton({ page = Page.STATIONS }) { Icon(painterResource(R.drawable.ic_stations), "Stations") }
                     IconButton({ page = Page.SETTINGS }) { Icon(painterResource(R.drawable.ic_settings), "Settings") }
-                } else TextButton({ page = Page.SHOW }) { Text("Done") }
+                }
             }
             when (page) {
                 Page.SHOW -> {
@@ -97,7 +104,13 @@ private fun Root(app: App, activity: ComponentActivity, onTheme: (AppTheme) -> U
                     val library by app.stations.library.collectAsStateWithLifecycle()
                     StationsScreen(library, ready, { start(it.mood, it); page = Page.SHOW }, { app.stations.delete(it.id) }, app.stations::clearRecent)
                 }
-                Page.SETTINGS -> SettingsScreen(app, activity, access, overlay, onTheme)
+                Page.SETTINGS -> SettingsHome(app, access, overlay) { page = it }
+                Page.SPOTIFY -> SpotifySettings(app, activity, access, overlay)
+                Page.ACCOUNT -> AccountSettings(app)
+                Page.VOICE -> VoiceSettings(app)
+                Page.DJ -> DjSettings(app)
+                Page.LOOK -> LookSettings(app, onTheme)
+                Page.USAGE -> UsageSettings(app, activity)
             }
         }
     }

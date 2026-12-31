@@ -10,13 +10,13 @@ While rAIdio DJ is open, the screen stays on and a still image hides Spotify at 
 
 With Spotify Premium and a Client ID, the app uses Spotify's official [App Remote SDK](https://github.com/spotify/android-sdk) instead. Songs can then start with the phone locked, and Spotify stays in the background. The next song is also put in Spotify's queue half a minute early.
 
-Enter the Client ID in **Settings**, add the three values shown there to that app in the [Spotify dashboard](https://developer.spotify.com/dashboard), then tap **Connect Spotify** and **Test queue**. An existing Client ID may be shared with another app. The SDK in `app/libs` is under the Apache License 2.0.
+Enter the Client ID under **Settings → Spotify**, add the three values shown there to that app in the [Spotify dashboard](https://developer.spotify.com/dashboard), then tap **Connect Spotify** and **Test queue**. An existing Client ID may be shared with another app. The SDK in `app/libs` is under the Apache License 2.0.
 
 ## Install
 
 1. On your phone, open this repository's **Releases** page, download `raidio-dj.apk` and install it.
 2. Install Spotify and sign in.
-3. In the app, open **Settings**:
+3. In the app, open **Settings**. Steps that are still missing are marked **To do**:
    - Turn on **notification access**. Android requires it for controlling another player; the app does not read notifications. If the switch is blocked, open **App info**, tap **⋮**, then **Allow restricted settings**.
    - Allow **Appear over other apps**, so songs can be opened in Spotify.
    - Enter an [OpenRouter](https://openrouter.ai/keys) API key. It is stored unencrypted in the app's private storage and excluded from backups, so set a spending limit on the key.

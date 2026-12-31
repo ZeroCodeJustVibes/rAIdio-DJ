@@ -40,6 +40,8 @@ class ScreensTest {
         File("build/screens").apply { mkdirs() }.resolve("$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    private fun back() = rule.onNodeWithContentDescription("Back").performClick()
+
     private fun show(theme: AppTheme, content: @Composable () -> Unit) = rule.runOnUiThread {
         rule.activity.setContent {
             MaterialTheme(theme.colors(rule.activity)) { Surface(Modifier.fillMaxSize()) { Column(Modifier.padding(20.dp), Arrangement.spacedBy(16.dp)) { content() } } }
@@ -47,12 +49,27 @@ class ScreensTest {
     }
 
     @Test fun `first start shows setup and the show stays locked until it is done`() {
-        rule.onNodeWithText("Notification access").assertExists()
-        rule.onNodeWithText("Weather").performScrollTo().performClick()
+        rule.onNodeWithText("Add your OpenRouter key").assertIsDisplayed()
+        // All topics fit on one screen.
+        rule.onNodeWithText("Usage and log").assertIsDisplayed()
+        rule.onNodeWithText("What the DJ says").performClick()
+        rule.onNodeWithText("Weather").performClick()
         rule.onNodeWithText("City for the weather").assertExists()
-        rule.onNodeWithText("Neon").performScrollTo().performClick()
+        picture("dj")
+        back()
+        rule.onNodeWithText("Classic radio · 1 topic").assertIsDisplayed()
+        rule.onNodeWithText("Voice").performClick()
+        rule.onNodeWithText("Test voice").assertExists()
+        picture("voice")
+        back()
+        rule.onNodeWithText("Usage and log").performClick()
+        rule.onNodeWithText("Copy log").assertExists()
+        back()
+        rule.onNodeWithText("Look").performClick()
+        rule.onNodeWithText("Neon").performClick()
+        back()
         picture("settings")
-        rule.onNodeWithText("Done").performScrollTo().performClick()
+        back()
         rule.onNodeWithText("What are you in the mood for?").performTextInput("90s road trip")
         rule.onNodeWithContentDescription("Send").assertIsNotEnabled()
         picture("setup")
@@ -61,6 +78,8 @@ class ScreensTest {
     }
 
     @Test fun `Spotify connection explains what is missing`() {
+        rule.onNodeWithText("Spotify").performClick()
+        rule.onNodeWithText("Notification access").assertExists()
         rule.onNodeWithText("Connect Spotify").assertDoesNotExist()
         rule.onNodeWithText("Spotify Client ID").performScrollTo().performTextInput("0123456789abcdef")
         rule.onNodeWithText("raidio-dj://callback").assertExists()

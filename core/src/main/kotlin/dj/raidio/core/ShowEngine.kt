@@ -87,7 +87,7 @@ class ShowEngine(
                 if (started == null) {
                     log("Could not start: ${song.title} – ${song.artist}")
                     if (++failures >= MAX_FAILURES) throw IOException(
-                        "Spotify did not start $MAX_FAILURES songs in a row. Open Settings and tap Test Spotify.")
+                        "Spotify did not start $MAX_FAILURES songs in a row. Open Settings, Spotify and tap Test Spotify.")
                 } else {
                     failures = 0
                     onPlayed(song)

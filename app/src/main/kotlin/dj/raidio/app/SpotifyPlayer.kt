@@ -144,7 +144,7 @@ class SpotifyPlayer(
     /** Plays the end of one song, queues the next and reports whether Spotify went on to it. */
     suspend fun testQueue(first: Song, second: Song, tell: (String) -> Unit): String {
         if (!hasAccess()) return "Turn on notification access first."
-        val on = startRemotely(first) ?: return "Spotify did not start the song. See the log below."
+        val on = startRemotely(first) ?: return "Spotify did not start the song. See Settings, Usage and log."
         lineUp(second)
         if (!lineUp.trusted) return "Spotify did not queue the song. Close rAIdio DJ completely, then try again."
         remote.seek(on.durationMs - 25_000)

@@ -31,6 +31,9 @@ class Settings(context: Context) {
     /** Optional. With it, Spotify's official connection is used. */
     var spotifyClientId get() = text("clientId", ""); set(v) = save("clientId", v)
 
+    /** Whether that connection has worked with this Client ID. */
+    var spotifyLinked get() = p.getBoolean("linked", false); set(v) = p.edit().putBoolean("linked", v).apply()
+
     /** Loudness of the DJ over the music, in decibels on top of Android's own lowering. */
     var djGain get() = p.getInt("gain", 3); set(v) = p.edit().putInt("gain", v).apply()
     var showSong get() = p.getBoolean("showSong", false); set(v) = p.edit().putBoolean("showSong", v).apply()

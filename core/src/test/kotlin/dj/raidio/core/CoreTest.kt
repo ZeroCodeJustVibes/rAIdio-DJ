@@ -41,6 +41,42 @@ class CoreTest {
         assertFalse(skipped.add("c"))
     }
 
+    @Test fun `angles change and only use what is there`() {
+        var recent = emptyList<Angle>()
+        repeat(500) {
+            val a = Angle.pick(recent, hasFacts = it % 2 == 0, hasPrevious = it % 3 == 0)
+            assertFalse(a in recent.takeLast(4))
+            assertTrue(it % 2 == 0 || !a.needsFacts)
+            assertTrue(it % 3 == 0 || !a.previous)
+            recent = recent + a
+        }
+        assertEquals(Angle.entries.toSet(), recent.toSet())
+    }
+
+    @Test fun `talks see earlier ones but rarely the request and the last song`() = runBlocking {
+        MockWebServer().use { server ->
+            val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                    if (request.method != "POST") return MockResponse().setResponseCode(404)
+                    asked += request.body.readUtf8()
+                    return MockResponse().setBody("""{"choices":[{"message":{"content":"Talk ${asked.size}."}}]}""")
+                }
+            }
+            val url = server.url("").toString().trimEnd('/')
+            val brain = LlmBrain(OpenRouter({ "k" }, base = url), SongInfo(lyricsBase = url, wikiBase = url), SpotifyLinks()) { "m" }
+            fun request(n: Int, mood: String = "sunny road trip") = ScriptRequest(Song("Song $n", "Band $n"), if (n == 0) null else Song("Song ${n - 1}", "Band ${n - 1}"), mood, n == 0, 10, Language.ENGLISH)
+            repeat(30) { brain.script(request(it)) }
+            assertContains(asked[0], "sunny road trip")
+            assertContains(asked[10], "Talk 10.")
+            assertFalse("Talk 1." in asked[10])
+            assertTrue(asked.drop(1).count { "sunny road trip" in it } in 0..7)
+            assertTrue(asked.count { "Just played" in it } in 0..7)
+            brain.script(request(30, "rainy evening"))
+            assertContains(asked.last(), "rainy evening")
+        }
+    }
+
     @Test fun `stations survive a restart and keep their own history`() {
         val dir = kotlin.io.path.createTempDirectory().toFile()
         val file = java.io.File(dir, "stations.json")

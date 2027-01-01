@@ -338,13 +338,31 @@ class LlmBrain(
         val topic = if (request.opening || Random.nextFloat() >= TOPIC_CHANCE) null
             else topics().shuffled().firstNotNullOfOrNull { topicSource?.brief(it) }
         val full = if (topic == null) request else request.copy(topic = topic, targetSeconds = request.targetSeconds + TOPIC_SECONDS)
-        return cleanScript(router.chat(model(), Prompts.SCRIPT_SYSTEM, Prompts.script(full, info.facts(request.song))))
+        val facts = info.facts(request.song)
+        val newMood = request.mood != lastMood
+        lastMood = request.mood
+        val angle = when {
+            request.opening || topic != null -> null
+            // A changed request deserves one mention, and only one.
+            newMood -> Angle.REQUEST
+            else -> Angle.pick(angles, facts != null, request.previous != null)
+        }
+        val text = cleanScript(router.chat(model(), Prompts.SCRIPT_SYSTEM, Prompts.script(full, facts, angle, talks.toList())))
+        angle?.let { angles = (angles + it).takeLast(Angle.REST) }
+        talks = (talks + text).takeLast(TALKS)
+        return text
     }
+
+    // What the DJ did lately, also across shows, so it does not repeat itself.
+    private var angles = emptyList<Angle>()
+    private var talks = emptyList<String>()
+    private var lastMood: String? = null
 
     companion object {
         private const val SPARE = 6
         private const val TOPIC_CHANCE = 0.4f
         private const val TOPIC_SECONDS = 8
+        private const val TALKS = 8
 
         fun parseSongs(text: String): List<Song> = runCatching {
             val start = text.indexOf('{')

@@ -31,7 +31,7 @@ import dj.raidio.core.*
 enum class Page(val title: String, val parent: Page? = null) {
     SHOW("rAIdio DJ"), STATIONS("Stations", SHOW), SETTINGS("Settings", SHOW),
     TASTE("Your taste", SETTINGS), SPOTIFY("Spotify", SETTINGS), ACCOUNT("AI account", SETTINGS), VOICE("Voice", SETTINGS), DJ("What the DJ says", SETTINGS),
-    LOOK("Look", SETTINGS), USAGE("Usage and log", SETTINGS),
+    LISTENING("Your Spotify music", TASTE), LOOK("Look", SETTINGS), USAGE("Usage and log", SETTINGS),
 }
 
 class MainActivity : ComponentActivity() {
@@ -71,13 +71,13 @@ private fun Root(app: App, activity: ComponentActivity, onTheme: (AppTheme) -> U
     // The show starts whatever the answer is; without it only the notification is missing.
     var pending by remember { mutableStateOf<() -> Unit>({}) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { pending() }
-    fun start(mood: String, station: Station?) {
-        pending = { app.startShow(activity, mood, station) }
+    fun start(mood: String, genres: Set<Genre>, station: Station?) {
+        pending = { app.startShow(activity, mood, genres, station) }
         if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS) else pending()
     }
     val actions = remember {
         ShowActions(
-            request = { mood -> if (app.engine.state.value.phase.running) app.changeMood(mood) else start(mood, null) },
+            request = { mood, genres -> if (app.engine.state.value.phase.running) app.changeMood(mood, genres) else start(mood, genres, null) },
             togglePause = app.engine::togglePause, skip = app.engine::skip,
             stop = { activity.startService(ShowService.intent(activity, ShowService.STOP)) }, save = app::saveStation,
         )
@@ -98,15 +98,16 @@ private fun Root(app: App, activity: ComponentActivity, onTheme: (AppTheme) -> U
                 Page.SHOW -> {
                     val check by app.spotifyCheck.collectAsStateWithLifecycle()
                     val stationId by app.stationId.collectAsStateWithLifecycle()
-                    ShowScreen(state, ready, app.settings.mood, app.settings.language, app.stations.station(stationId), check, app.settings.showSong, app.settings.showQueue, actions)
+                    ShowScreen(state, ready, app.settings.mood, app.settings.moodGenres, app.settings.language, app.stations.station(stationId), check, app.settings.showSong, app.settings.showQueue, actions)
                 }
                 Page.STATIONS -> {
                     val library by app.stations.library.collectAsStateWithLifecycle()
-                    StationsScreen(library, ready, { start(it.mood, it); page = Page.SHOW }, { app.stations.delete(it.id) }, app.stations::clearRecent)
+                    StationsScreen(library, ready, { start(it.mood, it.genres, it); page = Page.SHOW }, { app.stations.delete(it.id) }, app.stations::clearRecent)
                 }
                 Page.SETTINGS -> SettingsHome(app, access, overlay) { page = it }
                 Page.SPOTIFY -> SpotifySettings(app, activity, access, overlay)
-                Page.TASTE -> TasteSettings(app)
+                Page.TASTE -> TasteSettings(app) { page = it }
+                Page.LISTENING -> ListeningSettings(app, activity) { page = it }
                 Page.ACCOUNT -> AccountSettings(app)
                 Page.VOICE -> VoiceSettings(app)
                 Page.DJ -> DjSettings(app)

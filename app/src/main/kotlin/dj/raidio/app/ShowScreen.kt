@@ -34,7 +34,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 class ShowActions(
-    val request: (String) -> Unit = {},
+    val request: (String, Set<Genre>) -> Unit = { _, _ -> },
     val togglePause: () -> Unit = {},
     val skip: () -> Unit = {},
     val stop: () -> Unit = {},
@@ -43,17 +43,21 @@ class ShowActions(
 
 val Phase.running get() = this == Phase.PLANNING || this == Phase.ON_AIR || this == Phase.PAUSED
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ShowScreen(
-    state: ShowState, ready: Boolean, initialMood: String, language: Language, station: Station?, check: SpotifyCheck?,
+    state: ShowState, ready: Boolean, initialMood: String, initialGenres: Set<Genre>, language: Language, station: Station?, check: SpotifyCheck?,
     showSong: Boolean, showQueue: Boolean, actions: ShowActions,
 ) {
-    var mood by remember { mutableStateOf(initialMood) }
+    var mood by remember(initialMood) { mutableStateOf(initialMood) }
+    var genres by remember(initialGenres) { mutableStateOf(initialGenres) }
+    var choosing by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf("") }
     val focus = LocalFocusManager.current
     val canSend = ready && state.phase != Phase.PLANNING
-    fun send() { if (canSend && mood.isNotBlank()) { focus.clearFocus(); actions.request(mood.trim()) } }
+    val asked = mood.isNotBlank() || genres.isNotEmpty()
+    fun send() { if (canSend && asked) { focus.clearFocus(); choosing = false; actions.request(mood.trim(), genres) } }
     val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { mood = it; send() }
     }
@@ -72,12 +76,20 @@ fun ShowScreen(
                         problem = "This phone has no speech input"
                     }
                 }) { Icon(painterResource(R.drawable.ic_voice), "Speak your request") }
-                IconButton(::send, enabled = canSend && mood.isNotBlank()) { Icon(painterResource(R.drawable.ic_send), "Send") }
+                IconButton(::send, enabled = canSend && asked) { Icon(painterResource(R.drawable.ic_send), "Send") }
             }
         })
 
+    // Chosen genres stay visible; the full list only opens on demand.
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        AssistChip({ focus.clearFocus(); choosing = !choosing }, { Text(if (choosing) "Close genres" else if (genres.isEmpty()) "Add genres" else "Genres") })
+        (if (choosing) Genre.entries else genres.sorted()).forEach { g ->
+            FilterChip(g in genres, { genres = if (g in genres) genres - g else genres + g }, { Text(g.label) })
+        }
+    }
+
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
-        Orb(state.phase, state.speaking, enabled = state.phase != Phase.PLANNING && (state.phase.running || canSend && mood.isNotBlank())) {
+        Orb(state.phase, state.speaking, enabled = state.phase != Phase.PLANNING && (state.phase.running || canSend && asked)) {
             if (state.phase.running) actions.togglePause() else send()
         }
         val note = problem.ifEmpty { state.message.ifEmpty { if (ready) "" else "Finish the setup in Settings first." } }
@@ -99,7 +111,7 @@ fun ShowScreen(
     }
 
     if (naming && state.phase.running) Card(Modifier.fillMaxWidth()) {
-        var name by remember { mutableStateOf(state.mood.take(40)) }
+        var name by remember { mutableStateOf(initialMood.ifBlank { initialGenres.sorted().joinToString { it.label } }.take(40)) }
         Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Station name") }, singleLine = true)
             Text("Keeps the request, the DJ's voice, language and topics, and the songs played.", fontSize = 13.sp)

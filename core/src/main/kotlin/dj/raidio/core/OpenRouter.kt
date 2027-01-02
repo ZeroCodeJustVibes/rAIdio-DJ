@@ -16,6 +16,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.math.pow
 import kotlin.random.Random
 
 data class Usage(
@@ -311,6 +312,8 @@ class LlmBrain(
     private val topics: () -> Set<Topic> = { emptySet() },
     private val taste: () -> Taste = { Taste() },
     private val recent: () -> List<Song> = { emptyList() },
+    /** Tips the scales on the phone, among songs the model has already suggested. */
+    private val prefers: (Song) -> Boolean = { false },
     private val model: () -> String,
 ) : Brain {
     override suspend fun pickSongs(mood: String, avoid: List<Song>, count: Int): List<Song> {
@@ -325,7 +328,7 @@ class LlmBrain(
             val needed = count - found.size + SPARE
             val ideas = parseSongs(router.chat(model(), Prompts.PICK_SYSTEM, Prompts.pick(mood, avoid + found, needed + IDEAS, missing, taste(), before, lens)))
                 .filter { s -> (avoid + found + missing).none { TrackMatch.matches(s, it.title, it.artist) } }
-            val songs = draw(ideas, before, needed)
+            val songs = draw(ideas, before, needed, prefers = prefers)
             val playable = links.resolve(songs)
             proposed += songs.size
             found += playable
@@ -369,11 +372,13 @@ class LlmBrain(
         private const val SPARE = 6
         private const val IDEAS = 16
         private const val RECENT = 100
+        private const val PREFERENCE = 4
 
         /** Draws [count] songs and keeps their order. Requested songs are always in, recently played ones only if there are too few others. */
-        fun draw(ideas: List<Song>, recent: List<Song>, count: Int, random: Random = Random): List<Song> {
+        fun draw(ideas: List<Song>, recent: List<Song>, count: Int, random: Random = Random, prefers: (Song) -> Boolean = { false }): List<Song> {
+            fun List<Song>.mixed() = map { it to random.nextDouble().pow(if (prefers(it)) 1.0 / PREFERENCE else 1.0) }.sortedByDescending { it.second }.map { it.first }
             val (old, fresh) = ideas.filter { !it.asked }.partition { s -> recent.any { TrackMatch.matches(s, it.title, it.artist) } }
-            val drawn = (ideas.filter { it.asked } + fresh.shuffled(random) + old.shuffled(random)).take(count).toSet()
+            val drawn = (ideas.filter { it.asked } + fresh.mixed() + old.mixed()).take(count).toSet()
             return ideas.filter { it in drawn }
         }
 

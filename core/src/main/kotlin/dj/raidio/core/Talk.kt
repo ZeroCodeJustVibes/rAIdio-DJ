@@ -52,6 +52,9 @@ object TrackMatch {
         .replace(marks, "").replace("&", " and ").replace("'", "").replace("’", "")
         .replace(other, " ").trim()
 
+    /** A name without case, accents and punctuation. */
+    fun key(name: String) = words(name)
+
     private fun core(title: String): String {
         val short = words(title.replace(brackets, " ").replace(suffix, ""))
         return short.ifEmpty { words(title) }

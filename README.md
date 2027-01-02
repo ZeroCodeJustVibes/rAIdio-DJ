@@ -31,6 +31,8 @@ Enter the Client ID under **Settings → Spotify**, add the three values shown t
 
 Under **Settings → Your taste**, choose genres to avoid or to play more, and add anything else in your own words. It counts for every show, but a request for a show comes first.
 
+**Your Spotify music** on that page reads your liked songs, your most played songs and recent plays from Spotify into a file on the phone. It needs a Client ID. The list is never given to the AI, because Spotify does not allow that. The app only uses it to choose among the songs the AI has suggested.
+
 ## Stations
 
 Tap the star during a show to save it as a station: request, voice, language, talk level, topics and the songs played. A station does not repeat its last 100 songs. Everything is stored only on the phone.

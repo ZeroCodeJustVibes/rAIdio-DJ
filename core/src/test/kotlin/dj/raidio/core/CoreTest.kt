@@ -67,6 +67,57 @@ class CoreTest {
         assertContains(Prompts.pick("chill", emptyList(), 12, recent = recent), "Idea 7 / Band 7")
     }
 
+    @Test fun `liked songs and history are pulled in pages and kept`() = runBlocking {
+        MockWebServer().use { server ->
+            var busy = true
+            var topAllowed = true
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                    assertEquals("Bearer t", request.getHeader("Authorization"))
+                    val url = request.requestUrl!!
+                    val offset = url.queryParameter("offset")?.toInt() ?: 0
+                    fun track(n: String, artist: String) = """{"name":"$n","artists":[{"name":"$artist"}]}"""
+                    return when (url.encodedPath) {
+                        "/me/tracks" -> if (offset == 50 && busy) { busy = false; MockResponse().setResponseCode(429).setHeader("Retry-After", "0") }
+                            else MockResponse().setBody("""{"total":120,"next":${if (offset < 100) "\"x\"" else "null"},"items":[${(offset until minOf(offset + 50, 120)).joinToString { """{"track":${track("L$it", "Liked ${it % 40}")}}""" }}]}""")
+                        "/me/top/tracks" -> if (!topAllowed) MockResponse().setResponseCode(403)
+                            else MockResponse().setBody("""{"total":1,"next":null,"items":[${track(url.queryParameter("time_range")!!, "Björk")}]}""")
+                        else -> MockResponse().setBody("""{"next":"more","items":[{"track":${track("R", "Recent")},"played_at":"2027-01-0${if (topAllowed) 1 else 2}"}]}""")
+                    }
+                }
+            }
+            val library = SpotifyLibrary(base = server.url("").toString().trimEnd('/'), now = { 7 })
+            val first = library.pull("t", Span.YEAR, null) {}.listening
+            assertEquals(120, first.liked.map { it.title }.toSet().size)
+            assertEquals("long_term", first.top.single().title)
+            assertTrue(first.knows(Song("Hyperballad", "Bjork")))
+            assertFalse(first.knows(Song("x", "Nobody")))
+            val dir = kotlin.io.path.createTempDirectory().toFile()
+            val store = ListeningStore(java.io.File(dir, "l.json"))
+            store.save(first)
+            assertEquals(first, store.load())
+            dir.deleteRecursively()
+            // A refresh adds plays, and a part that fails keeps what was there.
+            topAllowed = false
+            val second = library.pull("t", Span.YEAR, first) {}
+            assertEquals(2, second.listening.recent.size)
+            assertEquals(first.top, second.listening.top)
+            assertEquals(1, second.problems.size)
+        }
+    }
+
+    @Test fun `known artists are drawn more often but not only`() {
+        val ideas = List(34) { Song("S$it", "B$it") }
+        val share = (0 until 200).sumOf { LlmBrain.draw(ideas, emptyList(), 17, kotlin.random.Random(it)) { s -> s.artist.drop(1).toInt() < 10 }.count { s -> s.artist.drop(1).toInt() < 10 } } / 2000.0
+        assertTrue(share in 0.7..0.95, "$share")
+    }
+
+    @Test fun `request joins words and genres`() {
+        assertEquals("chill", requestOf(" chill ", emptySet()))
+        assertEquals("Genres: Rock, Jazz", requestOf("", setOf(Genre.JAZZ, Genre.ROCK)))
+        assertEquals("chill (only these genres: Jazz)", requestOf("chill", setOf(Genre.JAZZ)))
+    }
+
     @Test fun `angles change and only use what is there`() {
         var recent = emptyList<Angle>()
         repeat(500) {

@@ -22,7 +22,8 @@ fun StationsScreen(library: Library, ready: Boolean, onPlay: (Station) -> Unit, 
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(s.name, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    if (s.mood != s.name) Text(s.mood)
+                    requestOf(s.mood, emptySet()).takeIf { it.isNotEmpty() && it != s.name }?.let { Text(it) }
+                    if (s.genres.isNotEmpty()) Text(s.genres.sorted().joinToString { it.label })
                     Text("${s.language.label} · ${TalkPolicy.labels[s.talkLevel.coerceIn(0, 4)]} · ${s.played.size} songs played", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button({ onPlay(s) }, enabled = ready) { Text("Play") }

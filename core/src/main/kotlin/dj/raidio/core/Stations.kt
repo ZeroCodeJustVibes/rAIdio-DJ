@@ -21,6 +21,7 @@ data class Station(
     val voice: String,
     val topics: Set<Topic> = emptySet(),
     val played: List<Played> = emptyList(),
+    val genres: Set<Genre> = emptySet(),
     val id: String = UUID.randomUUID().toString(),
 )
 

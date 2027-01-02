@@ -24,12 +24,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.spotify.sdk.android.auth.AuthorizationClient
+import com.spotify.sdk.android.auth.AuthorizationRequest
 import com.spotify.sdk.android.auth.AuthorizationResponse
 import dj.raidio.core.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import java.io.IOException
+import java.text.DateFormat
+import java.util.Date
 import kotlin.math.roundToInt
 
 private class Preset(val name: String, val note: String, val model: String, val voice: String, val german: Boolean = true)
@@ -103,6 +107,20 @@ private fun Entry(page: Page, summary: String, missing: Boolean, onOpen: (Page) 
     }
 }
 
+/** Opens Spotify's login page and waits for its answer. */
+@Composable
+private fun rememberSpotifyLogin(activity: ComponentActivity): suspend (AuthorizationRequest) -> AuthorizationResponse {
+    var answer by remember { mutableStateOf<CompletableDeferred<AuthorizationResponse>?>(null) }
+    val page = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        answer?.complete(AuthorizationClient.getResponse(it.resultCode, it.data))
+    }
+    return { request ->
+        val waiting = CompletableDeferred<AuthorizationResponse>().also { answer = it }
+        page.launch(AuthorizationClient.createLoginActivityIntent(activity, request))
+        waiting.await()
+    }
+}
+
 @Composable
 fun SpotifySettings(app: App, activity: ComponentActivity, access: Boolean, overlay: Boolean) {
     val s = app.settings
@@ -127,16 +145,9 @@ fun SpotifySettings(app: App, activity: ComponentActivity, access: Boolean, over
     var showSetup by remember { mutableStateOf(!s.spotifyLinked) }
     // Shows whether the connection still works, and folds the setup away if it does.
     LaunchedEffect(Unit) { if (app.remote.ready()) showSetup = false }
-    var answer by remember { mutableStateOf<CompletableDeferred<AuthorizationResponse>?>(null) }
-    val loginPage = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        answer?.complete(AuthorizationClient.getResponse(it.resultCode, it.data))
-    }
+    val login = rememberSpotifyLogin(activity)
     suspend fun connect() = app.remote.connectWithApproval(
-        login = { request ->
-            val waiting = CompletableDeferred<AuthorizationResponse>().also { answer = it }
-            loginPage.launch(AuthorizationClient.createLoginActivityIntent(activity, request))
-            waiting.await()
-        },
+        login = login,
         inFrontOfSpotify = app.spotify::withSpotifyOpen, tell = { task.status = it },
     )
     if (showSetup) {
@@ -186,7 +197,7 @@ fun AccountSettings(app: App) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TasteSettings(app: App) {
+fun TasteSettings(app: App, onOpen: (Page) -> Unit) {
     var taste by remember { mutableStateOf(app.settings.taste) }
     fun set(t: Taste) { taste = t; app.settings.taste = t }
     Hint("Counts for every show and station from the next time songs are picked. If you ask for an avoided genre, you still get it.")
@@ -203,6 +214,43 @@ fun TasteSettings(app: App) {
     }
     Section("In your own words")
     OutlinedTextField(taste.note, { set(taste.copy(note = it)) }, Modifier.fillMaxWidth(), placeholder = { Text("No remixes, nothing by Nickelback, more female singers") }, minLines = 2, maxLines = 5)
+    val listening by app.listening.collectAsStateWithLifecycle()
+    Entry(Page.LISTENING, listening?.let { "${it.liked.size} liked songs on this phone" } ?: "Pull your liked songs and history", false, onOpen)
+}
+
+@Composable
+fun ListeningSettings(app: App, activity: ComponentActivity, onOpen: (Page) -> Unit) {
+    val s = app.settings
+    val task = rememberTask()
+    val login = rememberSpotifyLogin(activity)
+    val saved by app.listening.collectAsStateWithLifecycle()
+    Hint("Reads your liked songs and listening history from Spotify into a small file on this phone. The list is never given to the AI.")
+    if (s.spotifyClientId.isEmpty()) {
+        Text("This needs your Spotify Client ID.")
+        FilledTonalButton({ onOpen(Page.SPOTIFY) }) { Text("Set it up") }
+    } else {
+        var span by remember { mutableStateOf(s.span) }
+        Text("Most played songs of the last")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Span.entries.forEach { o -> FilterChip(span == o, { span = o; s.span = o }, { Text(o.label) }, enabled = !task.busy) }
+        }
+        Button({ task.run("Asking Spotify…") {
+            val answer = login(AuthorizationRequest.Builder(s.spotifyClientId, AuthorizationResponse.Type.TOKEN, SpotifyRemote.REDIRECT_URI).setScopes(SpotifyLibrary.SCOPES).build())
+            val token = answer.accessToken ?: throw IOException(answer.error?.let { "Spotify refused: $it" } ?: "The Spotify login was closed before it was finished.")
+            app.pullListening(token, span) { task.status = it }
+        } }, enabled = !task.busy) { Text(if (saved == null) "Pull from Spotify" else "Refresh") }
+        if (task.busy) Hint("Stay on this page until it is done.")
+        Status(task)
+    }
+    saved?.let { l ->
+        Section("On this phone")
+        Text("${l.liked.size} liked songs\n${l.top.size} most played songs of the last ${l.span.label}\n${l.recent.size} recent plays")
+        Hint("Updated ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(l.at))}. Spotify only gives the last 50 plays at a time, so that list grows with each refresh.")
+        if (l.artists.isNotEmpty()) Text("Your top artists: " + l.artists.take(10).joinToString { it.first })
+        Toggle("Prefer artists I know", s.preferKnown) { s.preferKnown = it }
+        Hint("The AI suggests more songs than needed. From those, the app more often takes the ones by your artists.")
+        OutlinedButton({ app.deleteListening(); task.status = "Deleted from this phone" }, enabled = !task.busy) { Text("Delete list") }
+    }
 }
 
 @Composable

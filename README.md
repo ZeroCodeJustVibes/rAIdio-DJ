@@ -27,6 +27,10 @@ Enter the Client ID under **Settings → Spotify**, add the three values shown t
 
 [LRCLIB](https://lrclib.net) lyrics give the moment the singing starts. The DJ starts over the end of the previous song, the new song comes in underneath, and the talk ends before the singing. Without timed lyrics, the app assumes a 5-second intro. Facts come from Wikipedia, and the model is told not to state others. Optional topics use Open-Meteo for weather, BBC headlines for news and Wikipedia for "on this day".
 
+## Your taste
+
+Under **Settings → Your taste**, choose genres to avoid or to play more, and add anything else in your own words. It counts for every show, but a request for a show comes first.
+
 ## Stations
 
 Tap the star during a show to save it as a station: request, voice, language, talk level, topics and the songs played. A station does not repeat its last 100 songs. Everything is stored only on the phone.

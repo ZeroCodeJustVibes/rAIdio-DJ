@@ -5,12 +5,16 @@ object Prompts {
 Rules:
 - Only pick real, released songs that are very likely on Spotify. Give the exact original title and main artist. If other artists are featured, also give the full artist line as "credit", like "Mark Ronson feat. Bruno Mars". Never invent songs.
 - Follow the listener's request: a song means that song first and then similar ones; a genre, mood or occasion means songs that fit it.
+- The listener's general taste may be given too. Never pick an avoided genre or anything they do not want, not even a borderline case, unless this request asks for exactly that. Liked genres only tip the scales where the request leaves room; they never replace it.
 - Mix well-known songs with a few less obvious ones. No artist twice in a row and at most twice overall, unless asked for.
 - Order them so energy and style flow from one song to the next.
 Answer only with JSON: {"songs":[{"title":"...","artist":"...","credit":"..."}]}"""
 
-    fun pick(mood: String, avoid: List<Song>, count: Int, missing: List<Song> = emptyList()) = buildString {
+    fun pick(mood: String, avoid: List<Song>, count: Int, missing: List<Song> = emptyList(), taste: Taste = Taste()) = buildString {
         append("Listener's request: ").append(mood).append("\nPick ").append(count).append(" songs.")
+        if (taste.avoid.isNotEmpty()) append("\nGenres to avoid: ").append(taste.avoid.joinToString { it.label })
+        if (taste.like.isNotEmpty()) append("\nLiked genres: ").append(taste.like.joinToString { it.label })
+        if (taste.note.isNotBlank()) append("\nGeneral taste in the listener's words: ").append(taste.note.trim())
         if (avoid.isNotEmpty()) {
             append("\nDo not repeat any of these:\n")
             avoid.takeLast(40).forEach { append("- ").append(it.title).append(" / ").append(it.artist).append('\n') }

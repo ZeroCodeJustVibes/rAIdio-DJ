@@ -41,6 +41,15 @@ class CoreTest {
         assertFalse(skipped.add("c"))
     }
 
+    @Test fun `taste reaches the song picker`() {
+        val taste = Taste(note = "no remixes").toggleLike(Genre.TECHNO).toggleAvoid(Genre.TECHNO).toggleAvoid(Genre.SCHLAGER).toggleLike(Genre.INDIE)
+        val prompt = Prompts.pick("party", emptyList(), 12, taste = taste)
+        assertContains(prompt, "Genres to avoid: Techno, Schlager\nLiked genres: Indie\n")
+        assertContains(prompt, "no remixes")
+        assertEquals(setOf(Genre.SCHLAGER), taste.toggleAvoid(Genre.TECHNO).avoid)
+        assertFalse("enre" in Prompts.pick("party", emptyList(), 12))
+    }
+
     @Test fun `angles change and only use what is there`() {
         var recent = emptyList<Angle>()
         repeat(500) {

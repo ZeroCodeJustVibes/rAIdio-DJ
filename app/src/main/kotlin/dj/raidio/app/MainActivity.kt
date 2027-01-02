@@ -30,7 +30,7 @@ import dj.raidio.core.*
 /** The screens. Back leads to the [parent]. */
 enum class Page(val title: String, val parent: Page? = null) {
     SHOW("rAIdio DJ"), STATIONS("Stations", SHOW), SETTINGS("Settings", SHOW),
-    SPOTIFY("Spotify", SETTINGS), ACCOUNT("AI account", SETTINGS), VOICE("Voice", SETTINGS), DJ("What the DJ says", SETTINGS),
+    TASTE("Your taste", SETTINGS), SPOTIFY("Spotify", SETTINGS), ACCOUNT("AI account", SETTINGS), VOICE("Voice", SETTINGS), DJ("What the DJ says", SETTINGS),
     LOOK("Look", SETTINGS), USAGE("Usage and log", SETTINGS),
 }
 
@@ -106,6 +106,7 @@ private fun Root(app: App, activity: ComponentActivity, onTheme: (AppTheme) -> U
                 }
                 Page.SETTINGS -> SettingsHome(app, access, overlay) { page = it }
                 Page.SPOTIFY -> SpotifySettings(app, activity, access, overlay)
+                Page.TASTE -> TasteSettings(app)
                 Page.ACCOUNT -> AccountSettings(app)
                 Page.VOICE -> VoiceSettings(app)
                 Page.DJ -> DjSettings(app)

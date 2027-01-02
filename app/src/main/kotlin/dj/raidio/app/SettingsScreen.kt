@@ -80,6 +80,10 @@ fun SettingsHome(app: App, access: Boolean, overlay: Boolean, onOpen: (Page) -> 
         else -> "Ready"
     }, spotifyMissing, onOpen)
     Entry(Page.ACCOUNT, if (s.apiKey.isBlank()) "Add your OpenRouter key" else "OpenRouter key saved", s.apiKey.isBlank(), onOpen)
+    Entry(Page.TASTE, s.taste.let { t ->
+        if (t.isEmpty) "Genres to play more or avoid"
+        else listOfNotNull("${t.like.size} liked".takeIf { t.like.isNotEmpty() }, "${t.avoid.size} avoided".takeIf { t.avoid.isNotEmpty() }, "own words".takeIf { t.note.isNotBlank() }).joinToString(" · ")
+    }, false, onOpen)
     Entry(Page.VOICE, "${Presets.firstOrNull { it.model == s.speechModel }?.name ?: s.speechModel} · ${s.language.label}", false, onOpen)
     Entry(Page.DJ, TalkPolicy.labels[s.talkLevel] + when (s.topics.size) { 0 -> ""; 1 -> " · 1 topic"; else -> " · ${s.topics.size} topics" }, false, onOpen)
     Entry(Page.LOOK, s.theme.label, false, onOpen)
@@ -178,6 +182,27 @@ fun AccountSettings(app: App) {
     Hint("OpenRouter runs the AI that picks the songs and speaks. Create a key at openrouter.ai/keys, and give it a spending limit.")
     Field("API key", s.apiKey, secret = true) { s.apiKey = it }
     Field("Text model", s.chatModel) { s.chatModel = it }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TasteSettings(app: App) {
+    var taste by remember { mutableStateOf(app.settings.taste) }
+    fun set(t: Taste) { taste = t; app.settings.taste = t }
+    Hint("Counts for every show and station from the next time songs are picked. If you ask for an avoided genre, you still get it.")
+
+    var avoiding by remember { mutableStateOf(true) }
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        SegmentedButton(avoiding, { avoiding = true }, SegmentedButtonDefaults.itemShape(0, 2), icon = {}) { Text("Avoid (${taste.avoid.size})") }
+        SegmentedButton(!avoiding, { avoiding = false }, SegmentedButtonDefaults.itemShape(1, 2), icon = {}) { Text("Play more (${taste.like.size})") }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Genre.entries.forEach { g ->
+            FilterChip(g in if (avoiding) taste.avoid else taste.like, { set(if (avoiding) taste.toggleAvoid(g) else taste.toggleLike(g)) }, { Text(g.label) })
+        }
+    }
+    Section("In your own words")
+    OutlinedTextField(taste.note, { set(taste.copy(note = it)) }, Modifier.fillMaxWidth(), placeholder = { Text("No remixes, nothing by Nickelback, more female singers") }, minLines = 2, maxLines = 5)
 }
 
 @Composable

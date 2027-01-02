@@ -309,6 +309,7 @@ class LlmBrain(
     private val onChecked: (SpotifyCheck) -> Unit = {},
     private val topicSource: TopicSource? = null,
     private val topics: () -> Set<Topic> = { emptySet() },
+    private val taste: () -> Taste = { Taste() },
     private val model: () -> String,
 ) : Brain {
     override suspend fun pickSongs(mood: String, avoid: List<Song>, count: Int): List<Song> {
@@ -317,7 +318,7 @@ class LlmBrain(
         var proposed = 0
         repeat(2) {
             // Ask for some spares, then keep only what Spotify has. The second round knows what was missing.
-            val songs = parseSongs(router.chat(model(), Prompts.PICK_SYSTEM, Prompts.pick(mood, avoid + found, count - found.size + SPARE, missing)))
+            val songs = parseSongs(router.chat(model(), Prompts.PICK_SYSTEM, Prompts.pick(mood, avoid + found, count - found.size + SPARE, missing, taste())))
                 .filter { s -> (avoid + found + missing).none { TrackMatch.matches(s, it.title, it.artist) } }
             val playable = links.resolve(songs)
             proposed += songs.size

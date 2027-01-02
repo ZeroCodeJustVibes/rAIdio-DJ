@@ -44,6 +44,12 @@ class Settings(context: Context) {
         get() = p.getStringSet("topics", null).orEmpty().mapNotNull { n -> Topic.entries.firstOrNull { it.name == n } }.toSet()
         set(v) = p.edit().putStringSet("topics", v.map { it.name }.toSet()).apply()
 
+    private fun genres(name: String) = p.getStringSet(name, null).orEmpty().mapNotNull { n -> Genre.entries.firstOrNull { it.name == n } }.toSet()
+    var taste: Taste
+        get() = Taste(genres("like"), genres("avoid"), text("tasteNote", ""))
+        set(v) = p.edit().putStringSet("like", v.like.map { it.name }.toSet()).putStringSet("avoid", v.avoid.map { it.name }.toSet())
+            .putString("tasteNote", v.note).apply()
+
     companion object {
         const val DEFAULT_CHAT = "anthropic/claude-haiku-5.5"
         const val DEFAULT_SPEECH = "google/gemini-3.8-flash-lite-tts"
@@ -93,7 +99,7 @@ class App : Application() {
             }
         }
         engine = ShowEngine(
-            brain = LlmBrain(router, SongInfo(), links, ::checked, TopicSource(city = { settings.city }), { settings.topics }) { settings.chatModel },
+            brain = LlmBrain(router, SongInfo(), links, ::checked, TopicSource(city = { settings.city }), { settings.topics }, { settings.taste }) { settings.chatModel },
             music = spotify,
             voice = djVoice,
             config = { ShowConfig(settings.talkLevel, settings.language) },

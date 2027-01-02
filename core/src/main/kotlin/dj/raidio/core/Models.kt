@@ -10,6 +10,8 @@ data class Song(
     val credit: String = "",
     /** Spotify's ids for this song, best first. */
     val trackIds: List<String> = emptyList(),
+    /** The listener named this very song. */
+    val asked: Boolean = false,
 )
 
 data class NowPlaying(

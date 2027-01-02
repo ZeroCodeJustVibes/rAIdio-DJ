@@ -6,18 +6,38 @@ Rules:
 - Only pick real, released songs that are very likely on Spotify. Give the exact original title and main artist. If other artists are featured, also give the full artist line as "credit", like "Mark Ronson feat. Bruno Mars". Never invent songs.
 - Follow the listener's request: a song means that song first and then similar ones; a genre, mood or occasion means songs that fit it.
 - The listener's general taste may be given too. Never pick an avoided genre or anything they do not want, not even a borderline case, unless this request asks for exactly that. Liked genres only tip the scales where the request leaves room; they never replace it.
-- Mix well-known songs with a few less obvious ones. No artist twice in a row and at most twice overall, unless asked for.
+- Words like "chill", "summer" or "party" describe a feeling. Judge songs by how they sound, never by having such a word in the title.
+- Skip the songs that everyone names first for a mood or genre. Mix well-known songs with less obvious ones. No artist twice in a row and at most twice overall, unless asked for.
 - Order them so energy and style flow from one song to the next.
-Answer only with JSON: {"songs":[{"title":"...","artist":"...","credit":"..."}]}"""
+Answer only with JSON: {"songs":[{"title":"...","artist":"...","credit":"..."}]}
+Add "asked":true to a song only if the request names that very song."""
 
-    fun pick(mood: String, avoid: List<Song>, count: Int, missing: List<Song> = emptyList(), taste: Taste = Taste()) = buildString {
+    /** A different starting point for each set, so the same request does not lead to the same songs. */
+    val LENSES = listOf(
+        "Spread the songs over at least four decades.",
+        "Mostly lesser-known songs, with at most a third big hits.",
+        "Favour album tracks and singles that were smaller hits by well-known artists.",
+        "Favour songs from the last ten years.",
+        "Favour songs that are more than twenty years old.",
+        "Include neighbouring styles that share the feeling, not only the obvious genre.",
+        "Favour artists that are rarely on such playlists.",
+        "Include artists from several countries.",
+    )
+
+    fun pick(mood: String, avoid: List<Song>, count: Int, missing: List<Song> = emptyList(), taste: Taste = Taste(),
+             recent: List<Song> = emptyList(), lens: String? = null) = buildString {
         append("Listener's request: ").append(mood).append("\nPick ").append(count).append(" songs.")
+        lens?.let { append("\nFor this set, where the request leaves room: ").append(it) }
         if (taste.avoid.isNotEmpty()) append("\nGenres to avoid: ").append(taste.avoid.joinToString { it.label })
         if (taste.like.isNotEmpty()) append("\nLiked genres: ").append(taste.like.joinToString { it.label })
         if (taste.note.isNotBlank()) append("\nGeneral taste in the listener's words: ").append(taste.note.trim())
         if (avoid.isNotEmpty()) {
             append("\nDo not repeat any of these:\n")
-            avoid.takeLast(40).forEach { append("- ").append(it.title).append(" / ").append(it.artist).append('\n') }
+            avoid.takeLast(100).forEach { append("- ").append(it.title).append(" / ").append(it.artist).append('\n') }
+        }
+        if (recent.isNotEmpty()) {
+            append("\nPlayed in recent shows. Choose other songs, and mostly other artists, unless the request names one of these:\n")
+            recent.forEach { append("- ").append(it.title).append(" / ").append(it.artist).append('\n') }
         }
         if (missing.isNotEmpty()) {
             append("\nThese are not available on Spotify, so pick others, preferably well-known ones:\n")

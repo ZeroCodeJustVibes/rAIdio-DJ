@@ -50,6 +50,23 @@ class CoreTest {
         assertFalse("enre" in Prompts.pick("party", emptyList(), 12))
     }
 
+    @Test fun `same ideas lead to different sets without recent songs`() {
+        val ideas = List(34) { Song("Idea $it", "Band $it", asked = it == 5) }
+        val recent = ideas.take(8)
+        val sets = List(20) { LlmBrain.draw(ideas, recent, 18, kotlin.random.Random(it)) }
+        sets.forEach { s ->
+            assertEquals(18, s.size)
+            assertTrue(ideas[5] in s)
+            assertTrue(s.none { it in recent && !it.asked })
+            assertEquals(s.sortedBy { ideas.indexOf(it) }, s)
+        }
+        assertTrue(sets.toSet().size > 15)
+        // A narrow request may need them again.
+        assertEquals(ideas.take(10), LlmBrain.draw(ideas.take(10), recent, 18))
+        assertTrue(LlmBrain.parseSongs("""{"songs":[{"title":"Africa","artist":"Toto","asked":true}]}""").single().asked)
+        assertContains(Prompts.pick("chill", emptyList(), 12, recent = recent), "Idea 7 / Band 7")
+    }
+
     @Test fun `angles change and only use what is there`() {
         var recent = emptyList<Angle>()
         repeat(500) {

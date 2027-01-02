@@ -99,7 +99,8 @@ class App : Application() {
             }
         }
         engine = ShowEngine(
-            brain = LlmBrain(router, SongInfo(), links, ::checked, TopicSource(city = { settings.city }), { settings.topics }, { settings.taste }) { settings.chatModel },
+            brain = LlmBrain(router, SongInfo(), links, ::checked, TopicSource(city = { settings.city }), { settings.topics }, { settings.taste },
+                recent = { stations.library.value.recent.map { Song(it.title, it.artist) } }) { settings.chatModel },
             music = spotify,
             voice = djVoice,
             config = { ShowConfig(settings.talkLevel, settings.language) },

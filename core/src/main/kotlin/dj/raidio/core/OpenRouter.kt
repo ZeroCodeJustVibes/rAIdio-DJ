@@ -310,16 +310,22 @@ class LlmBrain(
     private val topicSource: TopicSource? = null,
     private val topics: () -> Set<Topic> = { emptySet() },
     private val taste: () -> Taste = { Taste() },
+    private val recent: () -> List<Song> = { emptyList() },
     private val model: () -> String,
 ) : Brain {
     override suspend fun pickSongs(mood: String, avoid: List<Song>, count: Int): List<Song> {
         val found = mutableListOf<Song>()
         val missing = mutableListOf<Song>()
         var proposed = 0
+        val before = recent().filter { r -> avoid.none { TrackMatch.matches(r, it.title, it.artist) } }.takeLast(RECENT)
+        val lens = Prompts.LENSES.random()
         repeat(2) {
-            // Ask for some spares, then keep only what Spotify has. The second round knows what was missing.
-            val songs = parseSongs(router.chat(model(), Prompts.PICK_SYSTEM, Prompts.pick(mood, avoid + found, count - found.size + SPARE, missing, taste())))
+            // Ask for many more than needed and draw from them, because the first ideas for a mood are always the same.
+            // Then keep only what Spotify has. The second round knows what was missing.
+            val needed = count - found.size + SPARE
+            val ideas = parseSongs(router.chat(model(), Prompts.PICK_SYSTEM, Prompts.pick(mood, avoid + found, needed + IDEAS, missing, taste(), before, lens)))
                 .filter { s -> (avoid + found + missing).none { TrackMatch.matches(s, it.title, it.artist) } }
+            val songs = draw(ideas, before, needed)
             val playable = links.resolve(songs)
             proposed += songs.size
             found += playable
@@ -361,6 +367,16 @@ class LlmBrain(
 
     companion object {
         private const val SPARE = 6
+        private const val IDEAS = 16
+        private const val RECENT = 100
+
+        /** Draws [count] songs and keeps their order. Requested songs are always in, recently played ones only if there are too few others. */
+        fun draw(ideas: List<Song>, recent: List<Song>, count: Int, random: Random = Random): List<Song> {
+            val (old, fresh) = ideas.filter { !it.asked }.partition { s -> recent.any { TrackMatch.matches(s, it.title, it.artist) } }
+            val drawn = (ideas.filter { it.asked } + fresh.shuffled(random) + old.shuffled(random)).take(count).toSet()
+            return ideas.filter { it in drawn }
+        }
+
         private const val TOPIC_CHANCE = 0.4f
         private const val TOPIC_SECONDS = 8
         private const val TALKS = 8
